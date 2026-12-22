@@ -2,34 +2,31 @@
 
 A [Pi Roam](https://github.com/earendil-works/pi) plugin that shows how much of your Claude, Google and GPT subscription quotas is left, in the title bar. Only the Pi's owner sees it.
 
-```text
-Claude 62%   AGY 18%!   Gemini 78%   Codex 5%!!
-```
+Each quota is a ring in the title bar: the arc is what is left, and the glyph in the middle says whose quota it is. Point at a ring, or move the focus to it, for that quota's numbers.
 
-Select the item for the details: the 5-hour and weekly windows, when each resets, where the number comes from and how old it is. They open in a popover on a desktop and in a sheet on a phone. The texts are in English and Japanese.
+Select a ring for the details of all four: the 5-hour and weekly windows, how long until each resets, where the number comes from and how old it is. They open in a popover on a desktop. On a phone the four rings are one button, which opens them in a sheet. The texts are in English and Japanese.
 
 ## Four tracks, always apart
 
 The quotas are never added up, and one never stands in for another. In particular, Antigravity and Gemini App are both Google's but have separate quotas, so they are separate tracks.
 
-| Track | Title bar | Read from |
+| Track | Glyph | Read from |
 |---|---|---|
-| Claude | `Claude` | `claude-code.json` and `snapshot.json` |
-| Google — Antigravity | `AGY` | `agy usage --json` (its Gemini group only) and `snapshot.json` |
-| Google — Gemini App | `Gemini` | `snapshot.json` |
-| GPT / Codex | `Codex` | `codex app-server` (`account/rateLimits/read`) and `snapshot.json` |
+| Claude | Asterisk | `claude-code.json` and `snapshot.json` |
+| Google — Antigravity | A | `agy usage --json` (its Gemini group only) and `snapshot.json` |
+| Google — Gemini App | Four-pointed star | `snapshot.json` |
+| GPT / Codex | Hexagon | `codex app-server` (`account/rateLimits/read`) and `snapshot.json` |
 
 `claude-code.json` and `snapshot.json` are the state files of [`pi-quota-bar`](https://www.npmjs.com/package/@minty1st/pi-quota-bar). Where a track has two sources, the newer observation counts.
 
-- The title bar shows the lower of a track's windows. `!` marks 25% or less, `!!` marks 10% or less.
-- `—` means that nothing is known, and the details say why: for example, the command isn't installed or isn't signed in.
-- An observation older than 30 minutes, or a window past its reset, shows as "waiting for an update", never as a full quota.
-- On a narrow window the item gets shorter: `●` for enough left, `!`, `!!`, and `–` for unknown.
+- A ring shows the lower of a track's windows. A dot marks 25% or less, `!` marks 10% or less; the details write them as `!` and `!!`.
+- A dashed ring with no arc means that nothing is known, and the details say why: for example, the command isn't installed or isn't signed in.
+- An observation older than 30 minutes, or a window past its reset, shows as "waiting for an update" with a dimmed ring, never as a full quota.
 
 ## Requirements
 
 - Pi Roam 1.10 or newer (tested with 1.11.0), which needs Node 26.15.1 or newer.
-- Any of these sources, on the computer Pi Roam runs on and as the same user. A track without a source stays at `—`; the others work.
+- Any of these sources, on the computer Pi Roam runs on and as the same user. A track without a source keeps its dashed ring; the others work.
 
 | Track | Needs |
 |---|---|

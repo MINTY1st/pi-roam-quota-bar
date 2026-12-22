@@ -172,6 +172,11 @@
 	flex: none;
 }
 
+.trackHead > h3 {
+	font: var(--semantic-typography-ui-label);
+	white-space: nowrap;
+}
+
 .trackHead > :last-child {
 	margin-inline-start: auto;
 	text-align: end;
