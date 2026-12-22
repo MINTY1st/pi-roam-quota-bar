@@ -65,12 +65,18 @@ function PhoneQuotas({ tracks }: TracksProps) {
 	const sheet = useSheet();
 	return (
 		<>
-			<Button aria-label={spokenSummary(tracks, text)} hierarchy="tertiary" onClick={() => sheet.open("details")}>
-				<span className={styles.dots}>
-					{text("compact")}
-					{tracks.map(({ id, level }) => (
-						<span className={styles.segment} data-quota-level={level} data-quota-track={id} key={id}>
-							{DOTS[level]}
+			<Button
+				aria-label={text(
+					"summary",
+					tracks.map((track) => spokenTrack(track, text)),
+				)}
+				hierarchy="tertiary"
+				onClick={() => sheet.open("details")}
+			>
+				<span className={styles.rings}>
+					{tracks.map((track) => (
+						<span className={styles.phoneRing} key={track.id} {...stateOf(track)}>
+							<Ring size={22} track={track} />
 						</span>
 					))}
 				</span>
@@ -84,22 +90,24 @@ function PhoneQuotas({ tracks }: TracksProps) {
 	);
 }
 
-/** A quota's state on the phone's button: the desktop's mark, else a dot, or a dash where nothing is known. */
-const DOTS: Readonly<Record<QuotaLevel, string>> = { ok: "●", none: "–", warn: "!", crit: "!!" };
-
-/** The desktop's button, and its details in a popover under it. */
+/** The desktop's ring buttons, and their details in a popover under the one pressed. */
 function DesktopQuotas({ tracks }: TracksProps) {
 	const text = useTexts();
 	const popup = usePopup();
 	return (
 		<Popover.Root popup={popup}>
-			<Popover.Trigger render={<Button aria-label={spokenSummary(tracks, text)} hierarchy="tertiary" />}>
-				<span className={styles.summary}>
-					{tracks.map((track) => (
-						<Segment key={track.id} track={track} />
-					))}
-				</span>
-			</Popover.Trigger>
+			<span className={styles.rings}>
+				{tracks.map((track) => (
+					<Popover.Trigger
+						aria-label={spokenTrack(track, text)}
+						className={styles.ringButton}
+						key={track.id}
+						{...stateOf(track)}
+					>
+						<Ring size={26} track={track} />
+					</Popover.Trigger>
+				))}
+			</span>
 			<Popover.Portal>
 				<Popover.Positioner align="end" sideOffset={4}>
 					<Popover.Popup className={styles.popup}>
@@ -117,27 +125,91 @@ function DesktopQuotas({ tracks }: TracksProps) {
 	);
 }
 
-/** Every quota in words, for the button's name: what the marks and colours say too. */
-function spokenSummary(tracks: readonly QuotaTrackView[], text: QuotaTexts): string {
-	return text(
-		"summary",
-		tracks.map(({ id, summaryPercent, level, reason }) =>
-			summaryPercent === null ? text("spokenUnknown", id, reason) : text("spoken", id, summaryPercent, level),
-		),
-	);
+/** A quota in words, for its ring's name: what the arc, the badge and the colour say. */
+function spokenTrack({ id, summaryPercent, level, reason }: QuotaTrackView, text: QuotaTexts): string {
+	return summaryPercent === null ? text("spokenUnknown", id, reason) : text("spoken", id, summaryPercent, level);
 }
 
 /** The mark of a low quota, beside its colour. */
 const MARKS: Readonly<Record<QuotaLevel, string>> = { ok: "", none: "", warn: "!", crit: "!!" };
 
-/** One quota in the desktop's button. */
-function Segment({ track: { id, level, summaryPercent } }: { readonly track: QuotaTrackView }) {
-	const text = useTexts();
+/** A quota's state on its ring's element, for the styles and the tests. */
+function stateOf({ id, level, status }: QuotaTrackView) {
+	return { "data-quota-track": id, "data-quota-level": level, "data-quota-stale": status !== "ok" };
+}
+
+/** The ring's radius in its 28 × 28 box, and its length. */
+const RADIUS = 12;
+const LENGTH = 2 * Math.PI * RADIUS;
+
+/** One quota as a ring around its provider's glyph: what is left as an arc from the top, a badge when that is low. */
+function Ring({ track, size }: { readonly track: QuotaTrackView; readonly size: number }) {
+	const { id, level, summaryPercent } = track;
 	return (
-		<span className={styles.segment} data-quota-level={level} data-quota-track={id}>
-			{text("shortName", id)} {summaryPercent === null ? text("unknown") : text("percent", summaryPercent)}
-			{MARKS[level]}
-		</span>
+		<svg aria-hidden="true" className={styles.ring} height={size} viewBox="0 0 28 28" width={size}>
+			<circle
+				className={styles.ringTrack}
+				cx="14"
+				cy="14"
+				data-quota-dashed={level === "none"}
+				data-quota-ring-track=""
+				r={RADIUS}
+			/>
+			{/* An arc of no length would still draw its round ends as a dot. */}
+			{summaryPercent === null || summaryPercent === 0 ? null : <Arc percent={summaryPercent} />}
+			<g transform="translate(7 7)">
+				<GlyphPaths id={id} />
+			</g>
+			<Badge level={level} />
+		</svg>
+	);
+}
+
+function Arc({ percent }: { readonly percent: number }) {
+	return (
+		<circle
+			className={styles.ringArc}
+			cx="14"
+			cy="14"
+			data-quota-arc=""
+			data-quota-percent={percent}
+			r={RADIUS}
+			strokeDasharray={LENGTH.toFixed(2)}
+			strokeDashoffset={((LENGTH * (100 - percent)) / 100).toFixed(2)}
+			transform="rotate(-90 14 14)"
+		/>
+	);
+}
+
+/** The mark of a low quota at the ring's lower end, so its colour isn't all that tells it: a dot, or `!`. */
+function Badge({ level }: { readonly level: QuotaLevel }) {
+	if (level !== "warn" && level !== "crit") return null;
+	return (
+		<g className={styles.badge} data-quota-badge={level}>
+			<circle className={styles.badgeHalo} cx="22.5" cy="22.5" r="5.5" />
+			<circle className={styles.badgeFill} cx="22.5" cy="22.5" r={level === "crit" ? 4.5 : 2.5} />
+			{level === "crit" ? <path className={styles.badgeMark} d="M22.5 20V22.8M22.5 25V25.01" /> : null}
+		</g>
+	);
+}
+
+/** Each provider's glyph in a 14 × 14 box: plain shapes of our own, not the companies' logos. */
+const GLYPHS: Readonly<Record<QuotaTrackId, readonly string[]>> = {
+	"claude-code": ["M7 1.5L7 12.5", "M1.5 7L12.5 7", "M3.1 3.1L10.9 10.9", "M10.9 3.1L3.1 10.9"],
+	"google-agy": ["M2.6 12.3L7 1.7L11.4 12.3", "M4.5 8.6H9.5"],
+	"google-gemini-app": [
+		"M7 1.2C7.5 4.9 9.1 6.5 12.8 7C9.1 7.5 7.5 9.1 7 12.8C6.5 9.1 4.9 7.5 1.2 7C4.9 6.5 6.5 4.9 7 1.2Z",
+	],
+	"openai-codex": ["M7 1.6L11.7 4.3V9.7L7 12.4L2.3 9.7V4.3Z"],
+};
+
+function GlyphPaths({ id }: { readonly id: QuotaTrackId }) {
+	return (
+		<g className={styles.glyph} data-quota-glyph={id}>
+			{GLYPHS[id].map((path) => (
+				<path d={path} key={path} />
+			))}
+		</g>
 	);
 }
 

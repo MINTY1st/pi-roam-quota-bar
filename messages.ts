@@ -8,13 +8,6 @@ const RESET: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour
 
 const percentLeft = (percent: number) => formatNumber(percent / 100, { style: "percent" });
 
-const SHORT_NAMES: Readonly<Record<QuotaTrackId, string>> = {
-	"claude-code": "Claude",
-	"google-agy": "AGY",
-	"google-gemini-app": "Gemini",
-	"openai-codex": "Codex",
-};
-
 const NAMES: Readonly<Record<QuotaTrackId, string>> = {
 	"claude-code": "Claude",
 	"google-agy": "Google — Antigravity",
@@ -61,10 +54,8 @@ export const messages = quotaBarPlugin.messages({
 	en: {
 		title: "Subscription quotas",
 		summary: (tracks: readonly string[]) => `Subscription quotas: ${tracks.join("; ")}`,
-		compact: "Quota",
 		close: "Close",
 		note: "Observed by this computer's commands and snapshots. Not matched to the account selected in Pi Roam.",
-		shortName: (id: QuotaTrackId) => SHORT_NAMES[id],
 		trackName: (id: QuotaTrackId) => NAMES[id],
 		source: (source: QuotaSourceKind): string => (source === "none" ? "Not observed" : SOURCES[source]),
 		percent: percentLeft,
@@ -88,10 +79,8 @@ export const messages = quotaBarPlugin.messages({
 	ja: {
 		title: "サブスク残量",
 		summary: (tracks: readonly string[]) => `サブスク残量: ${tracks.join("、")}`,
-		compact: "残量",
 		close: "閉じる",
 		note: "ローカル CLI／スナップショット観測。Roam 選択中アカウントとは未照合",
-		shortName: (id: QuotaTrackId) => SHORT_NAMES[id],
 		trackName: (id: QuotaTrackId) => NAMES[id],
 		source: (source: QuotaSourceKind) => (source === "none" ? "未取得" : SOURCES[source]),
 		percent: percentLeft,
