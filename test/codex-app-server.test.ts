@@ -112,6 +112,21 @@ it("T032 initializes, then reads the limits, past everything else said, and ends
 	assert.equal(await ended(children[0]!), "SIGTERM");
 });
 
+it("T049 leaves no timer that keeps the server from ending", async (t: TestContext) => {
+	const start = globalThis.setTimeout;
+	const graces: NodeJS.Timeout[] = [];
+	t.mock.method(globalThis, "setTimeout", (run: () => void, delayMs?: number) => {
+		const timer = start(run, delayMs);
+		if (delayMs === 200) graces.push(timer);
+		return timer;
+	});
+	await fixture(() => ANSWERING).refresh();
+	assert.deepEqual(
+		graces.map((timer) => timer.hasRef()),
+		[false],
+	);
+});
+
 it("T033 turns a missing Codex, a refusal and an early end into closed codes", async () => {
 	const missing = codexProbe(USER, {
 		spawn: (_file, words, options) => spawn("/nowhere/codex", words, options),

@@ -36,7 +36,7 @@ const REASONS: Readonly<Record<QuotaReasonCode, string>> = {
 	"not-signed-in": "Not observed: the command isn't signed in",
 	timeout: "Not observed: the command took too long",
 	"too-large": "Not observed: too much data",
-	"invalid-file": "Not observed: the state file isn't a plain file",
+	"invalid-file": "Not observed: the state file isn't valid",
 	"unsafe-permissions": "Not observed: others can open the state file",
 	"parse-error": "Not observed: the answer can't be read",
 	"exec-failed": "Not observed: the command failed",

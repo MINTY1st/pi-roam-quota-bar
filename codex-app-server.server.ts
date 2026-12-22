@@ -140,11 +140,11 @@ const POSIX = process.platform !== "win32";
 const DEADLINE_MS = 12_000;
 const GRACE_MS = 200;
 
-/** Asks Codex to end, and kills what is left of it a moment later. */
+/** Asks Codex to end, and kills what is left of it a moment later; the server's own end doesn't wait for that. */
 function endGently(codex: Codex): void {
 	codex.stdin.end();
 	signalAll(codex, "SIGTERM");
-	setTimeout(() => endNow(codex), GRACE_MS);
+	setTimeout(() => endNow(codex), GRACE_MS).unref();
 }
 
 /** Kills Codex and what it started, and drops what they still say. */
