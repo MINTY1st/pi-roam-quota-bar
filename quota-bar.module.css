@@ -122,6 +122,10 @@
 	stroke: var(--semantic-color-text-message-sender-3);
 }
 
+.tooltip {
+	inline-size: min(20rem, calc(100vw - 1rem));
+}
+
 .popup {
 	inline-size: min(22rem, calc(100vw - 2rem));
 	max-block-size: var(--available-height);
@@ -196,12 +200,17 @@
 	text-align: end;
 }
 
-.meter {
+.bar {
+	display: block;
+	overflow: hidden;
 	block-size: var(--semantic-dimension-size-xxx-small);
 	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-secondary);
 }
 
-.meterFill {
+.barFill {
+	display: block;
+	block-size: 100%;
 	background: var(--quota-color);
 }
 

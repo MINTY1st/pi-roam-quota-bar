@@ -1,7 +1,7 @@
 // The quota bar on the page: one item in the title bar, the owner's only, with what is left of each of the four quotas.
 // Its button opens the details: a popover under it on a desktop, a sheet on a phone.
 
-import { Button, Heading, IconButton, Meter } from "@earendil-works/elanor-react";
+import { Button, Heading, IconButton, Meter, Tooltip } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CloseIcon,
@@ -90,26 +90,36 @@ function PhoneQuotas({ tracks }: TracksProps) {
 	);
 }
 
-/** The desktop's ring buttons, and their details in a popover under the one pressed. */
+/**
+ * The desktop's ring buttons: a tooltip says more of the one pointed at, and a press opens every quota's details in a
+ * popover under it. The popover is Pi Roam's, which takes the page's keys while it is open; a tooltip takes none.
+ */
 function DesktopQuotas({ tracks }: TracksProps) {
 	const text = useTexts();
 	const popup = usePopup();
 	const [selected, setSelected] = useState<QuotaTrackId>();
+	const [tooltip] = useState(() => Tooltip.createHandle<QuotaTrackId>());
 	return (
 		<Popover.Root popup={popup}>
-			<span className={styles.rings}>
-				{tracks.map((track) => (
-					<Popover.Trigger
-						aria-label={spokenTrack(track, text)}
-						className={styles.ringButton}
-						key={track.id}
-						onClick={() => setSelected(track.id)}
-						{...stateOf(track)}
-					>
-						<Ring size={26} track={track} />
-					</Popover.Trigger>
-				))}
-			</span>
+			<Tooltip.Provider closeDelay={150} delay={150}>
+				<span className={styles.rings}>
+					{tracks.map((track) => (
+						<Tooltip.Trigger
+							aria-label={spokenTrack(track, text)}
+							className={styles.ringButton}
+							handle={tooltip}
+							key={track.id}
+							onClick={() => setSelected(track.id)}
+							payload={track.id}
+							render={<Popover.Trigger />}
+							{...stateOf(track)}
+						>
+							<Ring size={26} track={track} />
+						</Tooltip.Trigger>
+					))}
+				</span>
+				<TrackTooltip disabled={popup.open} handle={tooltip} tracks={tracks} />
+			</Tooltip.Provider>
 			<Popover.Portal>
 				<Popover.Positioner align="end" sideOffset={4}>
 					<Popover.Popup className={styles.popup}>
@@ -124,6 +134,42 @@ function DesktopQuotas({ tracks }: TracksProps) {
 				</Popover.Positioner>
 			</Popover.Portal>
 		</Popover.Root>
+	);
+}
+
+type TrackTooltipProps = TracksProps & {
+	readonly handle: ReturnType<typeof Tooltip.createHandle<QuotaTrackId>>;
+	readonly disabled: boolean;
+};
+
+/** The rings' one tooltip, with the quota of the ring it is at. */
+function TrackTooltip({ tracks, handle, disabled }: TrackTooltipProps) {
+	return (
+		<Tooltip.Root disabled={disabled} handle={handle}>
+			{({ payload }) => (
+				<Tooltip.Portal>
+					<Tooltip.Positioner align="end">
+						<Tooltip.Popup className={styles.tooltip}>
+							{tracks
+								.filter(({ id }) => id === payload)
+								.map((track) => (
+									<TooltipCard key={track.id} track={track} />
+								))}
+						</Tooltip.Popup>
+					</Tooltip.Positioner>
+				</Tooltip.Portal>
+			)}
+		</Tooltip.Root>
+	);
+}
+
+function TooltipCard({ track }: { readonly track: QuotaTrackView }) {
+	const nowMs = useNowMs();
+	return (
+		<div className={styles.track} data-quota-tooltip={track.id}>
+			<TrackHead brief nowMs={nowMs} track={track} />
+			<TrackBody brief nowMs={nowMs} track={track} />
+		</div>
 	);
 }
 
@@ -239,12 +285,20 @@ function Details({ tracks, selected }: TracksProps & { readonly selected?: Quota
 	);
 }
 
-type TrackProps = { readonly track: QuotaTrackView; readonly nowMs: number };
+type TrackProps = {
+	readonly track: QuotaTrackView;
+	readonly nowMs: number;
+	/** In a tooltip: no source, and bars that only decorate. */
+	readonly brief?: boolean;
+};
 
 /** A quota's name, its source and its age. */
-function TrackHead({ track: { id, source, observedAtMs }, nowMs }: TrackProps) {
+function TrackHead({ track: { id, source, observedAtMs }, nowMs, brief = false }: TrackProps) {
 	const text = useTexts();
-	const observed = observedAtMs === null ? [] : [text("observed", wholeMinutes(nowMs - observedAtMs))];
+	const notes = [
+		...(brief ? [] : [text("source", source)]),
+		...(observedAtMs === null ? [] : [text("observed", wholeMinutes(nowMs - observedAtMs))]),
+	];
 	return (
 		<div className={styles.trackHead}>
 			<svg aria-hidden="true" className={styles.headGlyph} height="14" viewBox="0 0 14 14" width="14">
@@ -253,19 +307,19 @@ function TrackHead({ track: { id, source, observedAtMs }, nowMs }: TrackProps) {
 			<Heading level={3} size={6}>
 				{text("trackName", id)}
 			</Heading>
-			<span className={styles.quiet}>{[text("source", source), ...observed].join(" · ")}</span>
+			<span className={styles.quiet}>{notes.join(" · ")}</span>
 		</div>
 	);
 }
 
 /** A quota's windows, and why it isn't known. */
-function TrackBody({ track: { id, status, reason, windows }, nowMs }: TrackProps) {
+function TrackBody({ track: { id, status, reason, windows }, nowMs, brief = false }: TrackProps) {
 	const text = useTexts();
 	return (
 		<>
 			<div className={styles.windows}>
 				{windows.map((window) => (
-					<WindowRow id={id} key={window.kind} nowMs={nowMs} window={window} />
+					<WindowRow brief={brief} id={id} key={window.kind} nowMs={nowMs} window={window} />
 				))}
 			</div>
 			{status === "ok" ? null : <span className={styles.quiet}>{text("reason", reason)}</span>}
@@ -273,10 +327,15 @@ function TrackBody({ track: { id, status, reason, windows }, nowMs }: TrackProps
 	);
 }
 
-type WindowRowProps = { readonly id: QuotaTrackId; readonly window: QuotaWindowView; readonly nowMs: number };
+type WindowRowProps = {
+	readonly id: QuotaTrackId;
+	readonly window: QuotaWindowView;
+	readonly nowMs: number;
+	readonly brief: boolean;
+};
 
 /** A window: its name, what is left as a number and a bar, and how long until it resets. */
-function WindowRow({ id, window, nowMs }: WindowRowProps) {
+function WindowRow({ id, window, nowMs, brief }: WindowRowProps) {
 	const text = useTexts();
 	const { kind, resetsAtMs } = window;
 	const reset = window.pastReset || (resetsAtMs !== null && resetsAtMs <= nowMs);
@@ -296,23 +355,37 @@ function WindowRow({ id, window, nowMs }: WindowRowProps) {
 				{left}
 				{MARKS[level]}
 			</span>
-			<Meter.Root
-				aria-label={text("bar", id, kind)}
-				aria-valuenow={percent ?? undefined}
-				aria-valuetext={left}
-				role="progressbar"
-				value={percent ?? 0}
-			>
-				<Meter.Track className={styles.meter}>
-					<Meter.Indicator className={styles.meterFill} />
-				</Meter.Track>
-			</Meter.Root>
+			{brief ? (
+				<span aria-hidden="true" className={styles.bar}>
+					<span className={styles.barFill} data-quota-fill="" style={{ width: `${percent ?? 0}%` }} />
+				</span>
+			) : (
+				<WindowMeter label={text("bar", id, kind)} percent={percent} words={left} />
+			)}
 			{reset ? (
 				<span title={text("pastReset")}>{text("resetShort")}</span>
 			) : (
 				<ResetIn atMs={resetsAtMs} nowMs={nowMs} />
 			)}
 		</div>
+	);
+}
+
+type WindowMeterProps = { readonly label: string; readonly percent: number | null; readonly words: string };
+
+function WindowMeter({ label, percent, words }: WindowMeterProps) {
+	return (
+		<Meter.Root
+			aria-label={label}
+			aria-valuenow={percent ?? undefined}
+			aria-valuetext={words}
+			role="progressbar"
+			value={percent ?? 0}
+		>
+			<Meter.Track className={styles.bar}>
+				<Meter.Indicator className={styles.barFill} />
+			</Meter.Track>
+		</Meter.Root>
 	);
 }
 

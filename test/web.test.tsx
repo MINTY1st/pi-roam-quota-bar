@@ -159,6 +159,18 @@ function cellsOf(within: HTMLElement | undefined, state = "") {
 	);
 }
 
+const tooltips = () => [...document.querySelectorAll<HTMLElement>("[data-quota-tooltip]")];
+
+/** The tooltip, once it is the only one and shows `id`. */
+async function tooltipOf(id: QuotaTrackId): Promise<HTMLElement> {
+	return waitFor(() => {
+		const [shown, ...others] = tooltips();
+		assert.deepEqual([shown?.dataset.quotaTooltip, others.length], [id, 0]);
+		assert.ok(shown);
+		return shown;
+	}, SOON);
+}
+
 /** The open details, by their title. */
 const details = () => page.screen.findByRole("dialog", { name: "Subscription quotas" }, SOON);
 // Elements are compared before `assert`, which would print the whole window for one that is there.
@@ -255,6 +267,36 @@ it("T016 goes away as soon as the owner no longer is one", async () => {
 	assert.ok(page.screen.queryByRole("dialog") === null, "no details");
 });
 
+it("T007 shows one quota at a time in a tooltip, by the pointer and by the keyboard", async () => {
+	snapshot.set(quotas([{}, {}, {}, UNREADABLE]));
+	await opened(true);
+	await button();
+	await page.user.hover(ringOf("claude-code"));
+	const claude = await tooltipOf("claude-code");
+	assert.ok(page.screen.queryByRole("dialog") === null, "no details");
+	assert.ok(claude.querySelector('[data-quota-glyph="claude-code"]') !== null, "its glyph");
+	assert.match(claude.textContent ?? "", /^Claude.*4 min ago/);
+	assert.deepEqual(cellsOf(claude), [
+		["5h", "42%", "1h 0m"],
+		["Week", "90%", "—"],
+	]);
+	assert.ok(claude.querySelector('[role="progressbar"]') === null, "its bars only decorate");
+	assert.deepEqual(
+		[...claude.querySelectorAll<HTMLElement>("[data-quota-fill]")].map((fill) => fill.style.width),
+		["42%", "90%"],
+	);
+	await page.user.hover(ringOf("openai-codex"));
+	const codex = await tooltipOf("openai-codex");
+	within(codex).getByText("Not observed: the command took too long");
+	assert.deepEqual(cellsOf(codex), []);
+	await page.user.unhover(ringOf("openai-codex"));
+	await waitFor(() => assert.equal(tooltips().length, 0), SOON);
+	await page.user.tab();
+	await tooltipOf("claude-code");
+	await page.user.tab();
+	await tooltipOf("google-agy");
+});
+
 it("T008 opens every quota's details on a click, in the rings' order, with the clicked one marked", async () => {
 	snapshot.set(quotas([{}, {}, {}, { ...UNREADABLE, status: "missing", reason: "no-data" }]));
 	await opened(true);
@@ -294,6 +336,27 @@ it("T008 opens every quota's details on a click, in the rings' order, with the c
 	assert.equal(shown.getAllByText(/4 min ago/).length, 3);
 	shown.getByText("Not observed yet");
 	assert.match(dialog.textContent ?? "", /Not matched to the account selected in Pi Roam\.$/);
+});
+
+it("T009 shows no tooltip over the open details, which stay open for another ring", async () => {
+	snapshot.set(quotas());
+	await opened(true);
+	await button();
+	const pressed = () => rings().map((ring) => ring.getAttribute("aria-expanded"));
+	const selected = (dialog: HTMLElement) =>
+		[...dialog.querySelectorAll<HTMLElement>('[data-selected="true"]')].map((row) => row.dataset.quotaDetailTrack);
+	await page.user.click(ringOf("claude-code"));
+	const dialog = await details();
+	assert.deepEqual(selected(dialog), ["claude-code"]);
+	await page.user.hover(ringOf("openai-codex"));
+	// Longer than a tooltip waits.
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	assert.equal(tooltips().length, 0);
+	await page.user.click(ringOf("openai-codex"));
+	await waitFor(() => assert.deepEqual(pressed(), ["false", "false", "false", "true"]), SOON);
+	assert.ok((await details()) === dialog, "the same details");
+	assert.deepEqual(selected(dialog), ["openai-codex"]);
+	assert.equal(tooltips().length, 0);
 });
 
 it("T010 closes the details by the same ring, Close, Escape and a click elsewhere", async () => {
