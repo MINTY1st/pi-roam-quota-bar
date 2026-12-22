@@ -1,0 +1,60 @@
+/* The quota bar: its button's four quotas in one row, and its details' four rows. Elanor's tokens only. */
+
+.summary,
+.dots {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.dots {
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.segment[data-quota-level="none"] {
+	color: var(--semantic-color-text-secondary);
+}
+
+.segment:is([data-quota-level="warn"], [data-quota-level="crit"]) {
+	font-weight: 600;
+}
+
+.segment[data-quota-level="crit"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.popup {
+	inline-size: min(22rem, calc(100vw - 2rem));
+	max-block-size: var(--available-height);
+	overflow-y: auto;
+}
+
+.header,
+.line {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.details,
+.tracks,
+.track {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.tracks {
+	gap: var(--semantic-dimension-space-gap-large);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
