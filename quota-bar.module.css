@@ -129,11 +129,14 @@
 }
 
 .header,
-.line {
+.trackHead {
 	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
+	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.header {
+	justify-content: space-between;
 }
 
 .details,
@@ -145,10 +148,61 @@
 }
 
 .tracks {
-	gap: var(--semantic-dimension-space-gap-large);
+	gap: var(--semantic-dimension-space-gap-x-small);
 	margin: 0;
 	padding: 0;
 	list-style: none;
+}
+
+.track {
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.track[data-selected="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.headGlyph {
+	flex: none;
+}
+
+.trackHead > :last-child {
+	margin-inline-start: auto;
+	text-align: end;
+}
+
+/* One grid for a quota's windows, so their columns line up. */
+.windows {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) auto minmax(2.5rem, 1fr) auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.window {
+	display: contents;
+}
+
+.window[data-quota-window-state="reset"] > * {
+	opacity: 0.5;
+}
+
+.percent,
+.window > :last-child {
+	text-align: end;
+}
+
+.meter {
+	block-size: var(--semantic-dimension-size-xxx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+}
+
+.meterFill {
+	background: var(--quota-color);
 }
 
 .quiet {

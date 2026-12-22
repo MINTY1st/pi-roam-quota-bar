@@ -16,7 +16,7 @@ import {
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { messages } from "./messages.ts";
 import { type QuotaLevel, type QuotaTrackId, type QuotaTrackView, QuotaView, type QuotaWindowView } from "./own.ts";
 import { levelOf } from "./quota.ts";
@@ -94,6 +94,7 @@ function PhoneQuotas({ tracks }: TracksProps) {
 function DesktopQuotas({ tracks }: TracksProps) {
 	const text = useTexts();
 	const popup = usePopup();
+	const [selected, setSelected] = useState<QuotaTrackId>();
 	return (
 		<Popover.Root popup={popup}>
 			<span className={styles.rings}>
@@ -102,6 +103,7 @@ function DesktopQuotas({ tracks }: TracksProps) {
 						aria-label={spokenTrack(track, text)}
 						className={styles.ringButton}
 						key={track.id}
+						onClick={() => setSelected(track.id)}
 						{...stateOf(track)}
 					>
 						<Ring size={26} track={track} />
@@ -117,7 +119,7 @@ function DesktopQuotas({ tracks }: TracksProps) {
 								<CloseIcon />
 							</Popover.Close>
 						</div>
-						<Details tracks={tracks} />
+						<Details selected={selected} tracks={tracks} />
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -213,92 +215,122 @@ function GlyphPaths({ id }: { readonly id: QuotaTrackId }) {
 	);
 }
 
-/** Where the numbers come from, then a row per quota. */
-function Details({ tracks }: TracksProps) {
+/** Every quota's row, with the one whose ring was pressed marked, then where the numbers come from. */
+function Details({ tracks, selected }: TracksProps & { readonly selected?: QuotaTrackId | undefined }) {
 	const text = useTexts();
+	const nowMs = useNowMs();
 	return (
 		<div className={styles.details}>
-			<p className={styles.quiet}>{text("note")}</p>
 			<ul className={styles.tracks}>
 				{tracks.map((track) => (
-					<TrackRow key={track.id} track={track} />
+					<li
+						className={styles.track}
+						data-quota-detail-track={track.id}
+						data-selected={track.id === selected}
+						key={track.id}
+					>
+						<TrackHead nowMs={nowMs} track={track} />
+						<TrackBody nowMs={nowMs} track={track} />
+					</li>
 				))}
 			</ul>
+			<p className={styles.quiet}>{text("note")}</p>
 		</div>
 	);
 }
 
-function TrackRow({
-	track: { id, source, status, reason, observedAtMs, windows },
-}: {
-	readonly track: QuotaTrackView;
-}) {
+type TrackProps = { readonly track: QuotaTrackView; readonly nowMs: number };
+
+/** A quota's name, its source and its age. */
+function TrackHead({ track: { id, source, observedAtMs }, nowMs }: TrackProps) {
 	const text = useTexts();
+	const observed = observedAtMs === null ? [] : [text("observed", wholeMinutes(nowMs - observedAtMs))];
 	return (
-		<li className={styles.track}>
-			<div className={styles.line}>
-				<Heading level={3} size={6}>
-					{text("trackName", id)}
-				</Heading>
-				<span className={styles.quiet}>{text("source", source)}</span>
-			</div>
-			{windows.map((window) => (
-				<WindowBar id={id} key={window.kind} window={window} />
-			))}
-			<div className={`${styles.line} ${styles.quiet}`}>
-				{status === "ok" ? null : <span>{text("reason", reason)}</span>}
-				{observedAtMs === null ? null : <Age atMs={observedAtMs} />}
-			</div>
-		</li>
+		<div className={styles.trackHead}>
+			<svg aria-hidden="true" className={styles.headGlyph} height="14" viewBox="0 0 14 14" width="14">
+				<GlyphPaths id={id} />
+			</svg>
+			<Heading level={3} size={6}>
+				{text("trackName", id)}
+			</Heading>
+			<span className={styles.quiet}>{[text("source", source), ...observed].join(" · ")}</span>
+		</div>
 	);
 }
 
-/** A bar's colour. */
-const SEMANTICS = { ok: "neutral", none: "neutral", warn: "warning", crit: "negative" } as const;
-
-/** A window: what is left as a bar and a number, and when it resets. */
-function WindowBar({ id, window }: { readonly id: QuotaTrackId; readonly window: QuotaWindowView }) {
+/** A quota's windows, and why it isn't known. */
+function TrackBody({ track: { id, status, reason, windows }, nowMs }: TrackProps) {
 	const text = useTexts();
-	const { kind, remainingPercent } = window;
-	const left = remainingPercent === null ? text("unknown") : text("percent", remainingPercent);
 	return (
-		<div>
-			<div className={styles.line}>
-				<span>{text("windowName", kind)}</span>
-				<span>
-					{left}
-					{MARKS[levelOf(remainingPercent)]}
-				</span>
+		<>
+			<div className={styles.windows}>
+				{windows.map((window) => (
+					<WindowRow id={id} key={window.kind} nowMs={nowMs} window={window} />
+				))}
 			</div>
+			{status === "ok" ? null : <span className={styles.quiet}>{text("reason", reason)}</span>}
+		</>
+	);
+}
+
+type WindowRowProps = { readonly id: QuotaTrackId; readonly window: QuotaWindowView; readonly nowMs: number };
+
+/** A window: its name, what is left as a number and a bar, and how long until it resets. */
+function WindowRow({ id, window, nowMs }: WindowRowProps) {
+	const text = useTexts();
+	const { kind, resetsAtMs } = window;
+	const reset = window.pastReset || (resetsAtMs !== null && resetsAtMs <= nowMs);
+	// What was left before a reset says nothing of what is left since.
+	const percent = reset ? null : window.remainingPercent;
+	const level = levelOf(percent);
+	const left = percent === null ? text("unknown") : text("percent", percent);
+	return (
+		<div
+			className={styles.window}
+			data-quota-level={level}
+			data-quota-window={kind}
+			data-quota-window-state={reset ? "reset" : "open"}
+		>
+			<span>{text("windowName", kind)}</span>
+			<span className={styles.percent}>
+				{left}
+				{MARKS[level]}
+			</span>
 			<Meter.Root
 				aria-label={text("bar", id, kind)}
-				aria-valuenow={remainingPercent ?? undefined}
+				aria-valuenow={percent ?? undefined}
 				aria-valuetext={left}
 				role="progressbar"
-				semantic={SEMANTICS[levelOf(remainingPercent)]}
-				value={remainingPercent ?? 0}
+				value={percent ?? 0}
 			>
-				<Meter.Track>
-					<Meter.Indicator />
+				<Meter.Track className={styles.meter}>
+					<Meter.Indicator className={styles.meterFill} />
 				</Meter.Track>
 			</Meter.Root>
-			<div className={styles.quiet}>{resetText(window, text)}</div>
+			{reset ? (
+				<span title={text("pastReset")}>{text("resetShort")}</span>
+			) : (
+				<ResetIn atMs={resetsAtMs} nowMs={nowMs} />
+			)}
 		</div>
 	);
 }
 
-function resetText({ pastReset, resetsAtMs }: QuotaWindowView, text: QuotaTexts): string {
-	if (pastReset) return text("pastReset");
-	return resetsAtMs === null ? text("resetUnknown") : text("resets", resetsAtMs);
+/** How long until a window resets, with the time itself as its title. */
+function ResetIn({ atMs, nowMs }: { readonly atMs: number | null; readonly nowMs: number }) {
+	const text = useTexts();
+	if (atMs === null) return <span title={text("resetUnknown")}>{text("unknown")}</span>;
+	return <span title={text("resets", atMs)}>{text("resetIn", wholeMinutes(atMs - nowMs))}</span>;
 }
 
-/** How long ago a quota was observed; it goes on counting while the server has nothing new to say. */
-function Age({ atMs }: { readonly atMs: number }) {
-	const text = useTexts();
-	const [nowMs, setNowMs] = useState(Date.now);
+const wholeMinutes = (spanMs: number) => Math.max(0, Math.floor(spanMs / 60_000));
+
+/** The time now, as of each render and at least twice a minute: ages and resets go on while no news comes. */
+function useNowMs(): number {
+	const [, tick] = useReducer((ticks: number) => ticks + 1, 0);
 	useEffect(() => {
-		const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+		const timer = setInterval(tick, 30_000);
 		return () => clearInterval(timer);
 	}, []);
-	return <span>{text("observed", Math.max(0, Math.floor((Math.max(nowMs, Date.now()) - atMs) / 60_000)))}</span>;
+	return Date.now();
 }

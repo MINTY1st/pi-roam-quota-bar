@@ -14,7 +14,7 @@ import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
-import { type QuotaSnapshotView, type QuotaTrackView, QuotaView } from "../own.ts";
+import { type QuotaSnapshotView, type QuotaTrackId, type QuotaTrackView, QuotaView } from "../own.ts";
 import quotaBarWeb from "../web.tsx";
 
 const MINUTE = 60_000;
@@ -26,7 +26,7 @@ type Track = Pick<QuotaTrackView, "id" | "company"> & Partial<QuotaTrackView>;
 /** A track observed four minutes ago, with `percent` of its 5 hours and more of its week left. */
 function track({ id, company, ...more }: Track, percent = 42): QuotaTrackView {
 	const windows = [
-		{ kind: "5h", remainingPercent: percent, resetsAtMs: Date.now() + 60 * MINUTE, pastReset: false },
+		{ kind: "5h", remainingPercent: percent, resetsAtMs: Date.now() + 60.5 * MINUTE, pastReset: false },
 		{ kind: "wk", remainingPercent: 90, resetsAtMs: null, pastReset: false },
 	] as const;
 	return {
@@ -146,6 +146,19 @@ async function button(): Promise<HTMLElement> {
 	}, SOON);
 }
 
+function ringOf(id: QuotaTrackId): HTMLElement {
+	const ring = rings().find(({ dataset }) => dataset.quotaTrack === id);
+	assert.ok(ring, id);
+	return ring;
+}
+
+/** The words of each window's row in `within`, but its bar's: its name, what is left, and when it resets. */
+function cellsOf(within: HTMLElement | undefined, state = "") {
+	return [...(within?.querySelectorAll(`[data-quota-window]${state}`) ?? [])].map((row) =>
+		[...row.querySelectorAll(":scope > span:not([aria-hidden])")].map((cell) => cell.textContent),
+	);
+}
+
 /** The open details, by their title. */
 const details = () => page.screen.findByRole("dialog", { name: "Subscription quotas" }, SOON);
 // Elements are compared before `assert`, which would print the whole window for one that is there.
@@ -221,7 +234,7 @@ it("T006 names each ring in the reader's language: its quota, what is left and h
 	]);
 });
 
-it("T043 shows anyone else nothing, and asks the server for nothing", async () => {
+it("T015 shows anyone else nothing, and asks the server for nothing", async () => {
 	await opened(false);
 	await waitFor(() => assert.ok(page.frames.holds().length > 0, "the page asked who it is"));
 	await new Promise((resolve) => setTimeout(resolve, 50));
@@ -232,7 +245,7 @@ it("T043 shows anyone else nothing, and asks the server for nothing", async () =
 	);
 });
 
-it("T044 goes away as soon as the owner no longer is one", async () => {
+it("T016 goes away as soon as the owner no longer is one", async () => {
 	snapshot.set(quotas());
 	await opened(true);
 	await page.user.click(await button());
@@ -242,22 +255,30 @@ it("T044 goes away as soon as the owner no longer is one", async () => {
 	assert.ok(page.screen.queryByRole("dialog") === null, "no details");
 });
 
-it("T045 opens the details under the button on a desktop, and closes them by the button, Close and Escape", async () => {
-	snapshot.set(
-		quotas([
-			{},
-			{},
-			{},
-			{ source: "none", status: "missing", reason: "no-data", observedAtMs: null, windows: [], ...NOTHING },
-		]),
-	);
+it("T008 opens every quota's details on a click, in the rings' order, with the clicked one marked", async () => {
+	snapshot.set(quotas([{}, {}, {}, { ...UNREADABLE, status: "missing", reason: "no-data" }]));
 	await opened(true);
-	await page.user.click(await button());
-	const shown = within(await details());
+	await button();
+	await page.user.click(ringOf("google-agy"));
+	const dialog = await details();
+	const shown = within(dialog);
+	const rows = shown.getAllByRole("listitem");
 	assert.deepEqual(
-		shown.getAllByRole("listitem").map((row) => within(row).getByRole("heading").textContent),
+		rows.map((row) => within(row).getByRole("heading").textContent),
 		NAMES,
 	);
+	assert.deepEqual(
+		rows.map((row) => row.querySelector<SVGElement>("[data-quota-glyph]")?.dataset.quotaGlyph),
+		TRACK_IDS,
+	);
+	assert.deepEqual(
+		rows.map((row) => row.dataset.selected),
+		["false", "true", "false", "false"],
+	);
+	assert.deepEqual(cellsOf(rows[0]), [
+		["5h", "42%", "1h 0m"],
+		["Week", "90%", "—"],
+	]);
 	assert.deepEqual(
 		shown
 			.getAllByRole("progressbar")
@@ -267,46 +288,119 @@ it("T045 opens the details under the button on a desktop, and closes them by the
 			[`${name}, week`, "90"],
 		]),
 	);
-	assert.equal(shown.getAllByText(/^Resets /).length, 3);
-	assert.equal(shown.getAllByText("Reset —").length, 3);
-	assert.equal(shown.getAllByText("4 min ago").length, 3);
-	for (const source of ["statusLine", "agy CLI", "snapshot", "Not observed"]) shown.getByText(source);
-	shown.getByText(/Not matched to the account/);
-	await page.user.click(await button());
-	await closed();
-	await page.user.click(await button());
-	await page.user.click(within(await details()).getByRole("button", { name: "Close" }));
-	await closed();
-	await page.user.click(await button());
-	await details();
-	await page.user.keyboard("{Escape}");
-	await closed();
+	assert.match(shown.getAllByText("1h 0m")[0]?.title ?? "", /^Resets .*\d/);
+	assert.equal(shown.getAllByText("—")[0]?.title, "Reset —");
+	for (const source of [/statusLine/, /agy CLI/, /snapshot ·/, /^Not observed$/]) shown.getByText(source);
+	assert.equal(shown.getAllByText(/4 min ago/).length, 3);
+	shown.getByText("Not observed yet");
+	assert.match(dialog.textContent ?? "", /Not matched to the account selected in Pi Roam\.$/);
 });
 
-it("T046 says low, almost used up and not known in words and marks, not in colour alone", async () => {
-	const pastReset = { kind: "5h", remainingPercent: null, resetsAtMs: Date.now() - MINUTE, pastReset: true } as const;
-	snapshot.set(
-		quotas([
-			{ summaryPercent: 25, level: "warn" },
-			{ summaryPercent: 10, level: "crit" },
-			{ status: "stale", reason: "stale", windows: [pastReset], ...NOTHING },
-			{ source: "none", status: "error", reason: "timeout", observedAtMs: null, windows: [], ...NOTHING },
-		]),
-	);
+it("T010 closes the details by the same ring, Close, Escape and a click elsewhere", async () => {
+	snapshot.set(quotas());
+	await opened(true);
+	const ring = await button();
+	const ways = [
+		() => page.user.click(ring),
+		async () => page.user.click(within(await details()).getByRole("button", { name: "Close" })),
+		() => page.user.keyboard("{Escape}"),
+		() => page.user.click(page.screen.getByText("Page")),
+	];
+	for (const close of ways) {
+		await page.user.click(ring);
+		await details();
+		assert.equal(ring.getAttribute("aria-expanded"), "true");
+		await close();
+		await closed();
+		assert.equal(ring.getAttribute("aria-expanded"), "false");
+	}
+});
+
+it("T011 says that a window has reset, also once that happens while the details are open", async (t) => {
+	/** The clocks that go, by their timers: a strict render starts one more, and stops it. */
+	const clocks = new Map<unknown, () => void>();
+	const { setInterval: start, clearInterval: stop } = globalThis;
+	t.mock.method(globalThis, "setInterval", (run: () => void, delayMs?: number, ...rest: unknown[]) => {
+		const timer = start(run, delayMs, ...rest);
+		if (delayMs === 30_000) clocks.set(timer, run);
+		return timer;
+	});
+	t.mock.method(globalThis, "clearInterval", (timer: NodeJS.Timeout) => {
+		clocks.delete(timer);
+		stop(timer);
+	});
+	const RESET = ["5時間", "—", "リセット済み"];
+	const past = { kind: "5h", remainingPercent: null, resetsAtMs: Date.now() - MINUTE, pastReset: true } as const;
+	snapshot.set(quotas([{ ...STALE, windows: [past] }]));
 	await opened(true, { language: "ja" });
-	const summary = await button();
-	await page.user.click(summary);
-	const shown = within(await page.screen.findByRole("dialog", { name: "サブスク残量" }));
-	const [, , gemini, codex] = shown.getAllByRole("listitem").map((row) => within(row));
-	gemini?.getByText("更新待ち");
-	gemini?.getByText("リセット済み・更新待ち");
-	const bar = gemini?.getByRole("progressbar");
+	await page.user.click(await button());
+	const dialog = await page.screen.findByRole("dialog", { name: "サブスク残量" }, SOON);
+	const rows = within(dialog).getAllByRole("listitem");
+	const resets = () => rows.map((row) => cellsOf(row, '[data-quota-window-state="reset"]'));
+	within(dialog).getByText("更新待ち");
+	assert.deepEqual(resets(), [[RESET], [], [], []]);
+	assert.equal(within(dialog).getByText("リセット済み").title, "リセット済み・更新待ち");
 	assert.deepEqual(
-		["aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"].map((name) => bar?.getAttribute(name)),
+		["aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"].map((name) =>
+			rows[0]?.querySelector('[role="progressbar"]')?.getAttribute(name),
+		),
 		["0", "100", null, "—"],
 	);
-	codex?.getByText("未取得（時間切れ）");
+	const later = Date.now() + 61 * MINUTE;
+	t.mock.method(Date, "now", () => later);
+	assert.equal(clocks.size, 1, "one clock for all the rows");
+	for (const tick of clocks.values()) tick();
+	await waitFor(() => assert.deepEqual(resets(), Array(4).fill([RESET])), SOON);
+	assert.equal(rows[1]?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"), null);
+	assert.doesNotMatch(dialog.textContent ?? "", /-\d/);
 });
+
+const HOUR = 60 * MINUTE;
+const TIMES = [
+	{
+		language: "en",
+		observed: ["Just now", "59 min ago", "23 h ago", "2 d ago"],
+		left: ["<1m", "59m", "2h 5m", "2d 3h"],
+	},
+	{
+		language: "ja",
+		observed: ["たった今", "59分前", "23時間前", "2日前"],
+		left: ["1分未満", "59分", "2時間5分", "2日3時間"],
+	},
+] as const;
+
+for (const { language, observed, left } of TIMES) {
+	it(`T012 says how long ago and how long until in minutes, hours and days (${language})`, async () => {
+		const ago = [0, 59 * MINUTE, 24 * HOUR - MINUTE, 49 * HOUR];
+		const until = [0, 59 * MINUTE, 2 * HOUR + 5 * MINUTE, 51 * HOUR];
+		// Half a minute more than each, so the test's own time changes none of them.
+		snapshot.set(
+			quotas(
+				ago.map((agoMs, place) => ({
+					observedAtMs: Date.now() - agoMs - MINUTE / 2,
+					windows: [
+						{
+							kind: "wk",
+							remainingPercent: 90,
+							resetsAtMs: Date.now() + (until[place] ?? 0) + MINUTE / 2,
+							pastReset: false,
+						},
+					],
+				})),
+			),
+		);
+		await opened(true, { language });
+		await page.user.click(await button());
+		const rows = within(await page.screen.findByRole("dialog", {}, SOON)).getAllByRole("listitem");
+		assert.deepEqual(
+			rows.map((row) => cellsOf(row)[0]?.[2]),
+			left,
+		);
+		for (const [place, words] of observed.entries()) {
+			assert.ok(rows[place]?.textContent?.includes(` · ${words}`), `${words}: ${rows[place]?.textContent}`);
+		}
+	});
+}
 
 it("T013 shows the four rings in one button on a phone, which names every quota", async () => {
 	snapshot.set(quotas([{}, { summaryPercent: 20, level: "warn" }, { summaryPercent: 5, level: "crit" }, STALE]));
