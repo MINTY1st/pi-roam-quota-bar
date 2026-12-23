@@ -1,6 +1,6 @@
 {
 	"name": "@minty1st/pi-roam-quota-bar",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"description": "Pi Roam plugin. Shows how much of the Claude, Google (Antigravity and Gemini App) and GPT / Codex subscription quotas is left, in the title bar, to the owner only.",
 	"type": "module",
 	"license": "MIT",
