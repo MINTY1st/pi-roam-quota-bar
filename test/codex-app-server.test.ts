@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { afterEach, it, type TestContext } from "node:test";
-import { type CodexOutside, codexProbe } from "../codex-app-server.server.ts";
+import { type CodexOutside, codexProbe } from "../src/server/codex-app-server.server.ts";
 
 const USER = { home: tmpdir(), user: "tester" };
 const NOW = Date.parse("2026-12-22T12:00:00Z");

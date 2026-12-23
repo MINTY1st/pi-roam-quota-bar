@@ -16,7 +16,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { type QuotaSnapshotView, QuotaView } from "../own.ts";
+import { type QuotaSnapshotView, QuotaView } from "../src/own.ts";
 import { pluginCopy } from "./plugin-copy.ts";
 
 const MINUTE = 60_000;
@@ -235,7 +235,7 @@ it("T041 stops the timer and a running command with the last page, an apply, a r
 	await ended(first.codex);
 
 	const applied = await holdStuck(2);
-	await appendFile(join(plugin, "server.ts"), "\nexport const edited = true;\n");
+	await appendFile(join(plugin, "src", "server.ts"), "\nexport const edited = true;\n");
 	await server.apply(context);
 	await eventually(async () => (await runsOf("codex")).length === 3);
 	await eventually(async () => !(await isRunning(applied.codex)));

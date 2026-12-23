@@ -17,10 +17,10 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useEffect, useReducer, useState } from "react";
-import { messages } from "./messages.ts";
+import { levelOf } from "./domain/quota.ts";
+import { messages } from "./i18n/messages.ts";
 import { type QuotaLevel, type QuotaTrackId, type QuotaTrackView, QuotaView, type QuotaWindowView } from "./own.ts";
-import { levelOf } from "./quota.ts";
-import styles from "./quota-bar.module.css";
+import styles from "./web/quota-bar.module.css";
 
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);

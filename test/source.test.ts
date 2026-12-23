@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { readStateFiles } from "../source.server.ts";
+import { readStateFiles } from "../src/server/source.server.ts";
 
 let root: string;
 let directory: string;

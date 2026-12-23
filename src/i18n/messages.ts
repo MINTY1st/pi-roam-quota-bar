@@ -1,8 +1,8 @@
 // The quota bar's texts, in English and Japanese.
 
 import { formatNumber, formatTime } from "@earendil-works/pi-roam/v1";
-import type { QuotaLevel, QuotaReasonCode, QuotaSourceKind, QuotaTrackId, QuotaWindowKind } from "./own.ts";
-import { quotaBarPlugin } from "./plugin.ts";
+import type { QuotaLevel, QuotaReasonCode, QuotaSourceKind, QuotaTrackId, QuotaWindowKind } from "../own.ts";
+import { quotaBarPlugin } from "../plugin.ts";
 
 const RESET: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 

@@ -1,7 +1,7 @@
 // What the two command adapters share: the few variables a command gets, and when it runs again.
 
 import { isAbsolute } from "node:path";
-import type { ProbeFailure, ProbeRead } from "./quota.ts";
+import type { ProbeFailure, ProbeRead } from "../domain/quota.ts";
 
 /** What a run came to; stopped: its signal ended it, which says nothing about the quota. */
 export type ProbeOutcome = Exclude<ProbeRead, { readonly kind: "pending" }> | { readonly kind: "stopped" };
