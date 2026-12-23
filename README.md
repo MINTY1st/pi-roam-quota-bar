@@ -6,6 +6,12 @@ Each quota is a ring in the title bar: the arc is what is left, and the glyph in
 
 Select a ring for the details of all four: the 5-hour and weekly windows, how long until each resets, where the number comes from and how old it is. They open in a popover on a desktop. On a phone the four rings are one button, which opens them in a sheet. The texts are in English and Japanese.
 
+## Preview
+
+| Desktop (Dark) | Desktop (Light) | Phone (Dark) |
+|---|---|---|
+| ![Desktop dark mode with four circular quota rings and detail popover](docs/screenshots/desktop-dark-details.png) | ![Desktop light mode with four circular quota rings and detail popover](docs/screenshots/desktop-light-details.png) | ![Phone dark mode with compact four-ring button and detail sheet](docs/screenshots/phone-dark-details.png) |
+
 ## Four tracks, always apart
 
 The quotas are never added up, and one never stands in for another. In particular, Antigravity and Gemini App are both Google's but have separate quotas, so they are separate tracks.
