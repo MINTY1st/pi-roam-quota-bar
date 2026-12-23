@@ -31,6 +31,7 @@
 		"src/plugin.ts",
 		"src/server.ts",
 		"src/server/agy.server.ts",
+		"src/server/claude-oauth.server.ts",
 		"src/server/codex-app-server.server.ts",
 		"src/server/probe.server.ts",
 		"src/server/source.server.ts",

@@ -1,4 +1,4 @@
-// What the two command adapters share: the few variables a command gets, and when it runs again.
+// What the adapters share: when each asks again, and the few variables a command gets.
 
 import { isAbsolute } from "node:path";
 import type { ProbeFailure, ProbeRead } from "../domain/quota.ts";
@@ -45,10 +45,18 @@ export function createProbe(run: (signal: AbortSignal) => Promise<ProbeOutcome>,
 	};
 }
 
+/** The failures that asking again doesn't end: a person, or the command's own next run, must put them right. */
+const FIXED_ELSEWHERE: ReadonlySet<ProbeFailure> = new Set([
+	"not-signed-in",
+	"credentials-expired",
+	"unsafe-permissions",
+	"invalid-file",
+]);
+
 /** How long to wait after the last of `failuresInRow` failures: what a person must fix first is asked again less often. */
 function waitAfter(reason: ProbeFailure, failuresInRow: number): number {
 	if (reason === "not-installed") return 10 * MINUTE_MS;
-	if (reason === "not-signed-in") return 5 * MINUTE_MS;
+	if (FIXED_ELSEWHERE.has(reason)) return 5 * MINUTE_MS;
 	return Math.min(MINUTE_MS * 2 ** (failuresInRow - 1), 5 * MINUTE_MS);
 }
 

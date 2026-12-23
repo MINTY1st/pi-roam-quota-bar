@@ -1,7 +1,7 @@
 // What the server tells the page: closed enums, numbers and booleans only. There is no free text on purpose, so a
 // token, an account ID, a path or an exception's words can't reach the page.
 
-import { arr, bool, int, lit, nul, num, obj, Server, type Static, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, lit, method, nul, num, obj, Server, type Static, union } from "@earendil-works/pi-roam/v1";
 import { quotaBarPlugin } from "./plugin.ts";
 
 export const QuotaTrackId = union([
@@ -17,6 +17,7 @@ export type QuotaCompany = Static<typeof QuotaCompany>;
 
 export const QuotaSourceKind = union([
 	lit("none"),
+	lit("claude-oauth"),
 	lit("claude-statusline"),
 	lit("snapshot-file"),
 	lit("agy-cli"),
@@ -27,7 +28,15 @@ export type QuotaSourceKind = Static<typeof QuotaSourceKind>;
 export const QuotaStatus = union([lit("ok"), lit("missing"), lit("stale"), lit("error")]);
 export type QuotaStatus = Static<typeof QuotaStatus>;
 
-export const QuotaWindowKind = union([lit("5h"), lit("wk")]);
+/** A plan's windows, then the weekly ones of the models known to have their own. */
+export const QuotaWindowKind = union([
+	lit("5h"),
+	lit("wk"),
+	lit("wk-opus"),
+	lit("wk-sonnet"),
+	lit("wk-haiku"),
+	lit("wk-fable"),
+]);
 export type QuotaWindowKind = Static<typeof QuotaWindowKind>;
 
 export const QuotaLevel = union([lit("ok"), lit("warn"), lit("crit"), lit("none")]);
@@ -37,12 +46,14 @@ export const QuotaReasonCode = union([
 	lit("none"),
 	lit("not-installed"),
 	lit("not-signed-in"),
+	lit("credentials-expired"),
 	lit("timeout"),
 	lit("too-large"),
 	lit("invalid-file"),
 	lit("unsafe-permissions"),
 	lit("parse-error"),
 	lit("exec-failed"),
+	lit("request-failed"),
 	lit("stale"),
 	lit("no-data"),
 ]);
@@ -66,7 +77,7 @@ export const QuotaTrackView = obj({
 	observedAtMs: union([num(), nul()]),
 	summaryPercent: union([int({ min: 0, max: 100 }), nul()]),
 	level: QuotaLevel,
-	windows: arr(QuotaWindowView, { max: 2 }),
+	windows: arr(QuotaWindowView, { max: 6 }),
 });
 export type QuotaTrackView = Static<typeof QuotaTrackView>;
 
@@ -78,11 +89,15 @@ export const QuotaSnapshotView = obj({
 });
 export type QuotaSnapshotView = Static<typeof QuotaSnapshotView>;
 
-/** The quotas for the page; the server admits owners only (`admitOwner`). */
+/** Turns the reading of Claude's usage with Claude Code's credentials on or off. */
+export const SetClaudeOAuth = method(obj({ enabled: bool() }), nul());
+
+/** The quotas for the page, and their one setting; the server admits owners only (`admitOwner`). */
 export const QuotaView = quotaBarPlugin.remote("view", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { snapshot: QuotaSnapshotView },
+	state: { snapshot: QuotaSnapshotView, claudeOAuthEnabled: bool() },
+	methods: { setClaudeOAuth: SetClaudeOAuth },
 });

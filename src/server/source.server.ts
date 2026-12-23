@@ -1,5 +1,5 @@
 // The two state files `pi-quota-bar` writes, read only: fixed names in one folder, and only what the owner alone can
-// change. Nothing here reads a credential.
+// change. How such a file is read is shared with the adapter that reads Claude's credentials.
 
 import { constants, type Stats } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
@@ -24,6 +24,7 @@ export async function readStateFiles(directory: string): Promise<StateFiles> {
 }
 
 const UNSAFE: FileRead = { kind: "failed", reason: "unsafe-permissions" };
+const INVALID: FileRead = { kind: "failed", reason: "invalid-file" };
 
 /** Why nothing in `directory` is read: it is missing, a link, or not its owner's alone. */
 async function refusedFolder(directory: string): Promise<FileRead | undefined> {
@@ -35,15 +36,25 @@ async function refusedFolder(directory: string): Promise<FileRead | undefined> {
 	}
 }
 
-/** Whether only the user this server runs as may touch it (POSIX; Windows has no such modes). */
-function isPrivate({ uid, mode }: Stats): boolean {
-	return process.getuid === undefined || (uid === process.getuid() && (mode & 0o077) === 0);
+/**
+ * Whether it is the user's this server runs as and gives others none of `denied`, by default any access (POSIX; Windows
+ * has no such modes).
+ */
+export function isPrivate({ uid, mode }: Stats, denied = 0o077): boolean {
+	return process.getuid === undefined || (uid === process.getuid() && (mode & denied) === 0);
 }
 
 /** Opened without following a link, and without waiting for a pipe's writer. */
 const OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
+/** Reads a state file: one of the version this knows. */
 async function readState(path: string, maxBytes: number): Promise<FileRead> {
+	const read = await readPrivateFile(path, maxBytes);
+	return read.kind === "found" && fieldOf(read.data, "v") !== 1 ? INVALID : read;
+}
+
+/** Reads the JSON object in a plain file that is its owner's alone and at most `maxBytes` long; never throws. */
+export async function readPrivateFile(path: string, maxBytes: number): Promise<FileRead> {
 	let file: FileHandle;
 	try {
 		file = await open(path, OPEN_FLAGS);
@@ -54,15 +65,19 @@ async function readState(path: string, maxBytes: number): Promise<FileRead> {
 		const stats = await file.stat();
 		if (!stats.isFile() || !isPrivate(stats)) return UNSAFE;
 		const text = stats.size > maxBytes ? undefined : await textWithin(file, maxBytes);
-		if (text === undefined) return { kind: "failed", reason: "too-large" };
-		const data = parseJson(text);
-		return fieldOf(data, "v") === 1 ? { kind: "found", data } : { kind: "failed", reason: "invalid-file" };
+		return text === undefined ? { kind: "failed", reason: "too-large" } : objectIn(text);
 	} catch {
 		// It could be opened and not read: its content is never reported.
-		return { kind: "failed", reason: "invalid-file" };
+		return INVALID;
 	} finally {
 		await file.close();
 	}
+}
+
+/** The JSON object `text` is. */
+function objectIn(text: string): FileRead {
+	const data = parseJson(text);
+	return typeof data === "object" && data !== null && !Array.isArray(data) ? { kind: "found", data } : INVALID;
 }
 
 /** The file's text; undefined once it is longer than `maxBytes`, also when it grew after its size was checked. */
