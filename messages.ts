@@ -8,13 +8,6 @@ const RESET: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour
 
 const percentLeft = (percent: number) => formatNumber(percent / 100, { style: "percent" });
 
-const SHORT_NAMES: Readonly<Record<QuotaTrackId, string>> = {
-	"claude-code": "Claude",
-	"google-agy": "AGY",
-	"google-gemini-app": "Gemini",
-	"openai-codex": "Codex",
-};
-
 const NAMES: Readonly<Record<QuotaTrackId, string>> = {
 	"claude-code": "Claude",
 	"google-agy": "Google — Antigravity",
@@ -57,14 +50,16 @@ const REASONS_JA: Readonly<Record<QuotaReasonCode, string>> = {
 	stale: "更新待ち",
 };
 
+/** In minutes. */
+const HOUR = 60;
+const DAY = 24 * HOUR;
+
 export const messages = quotaBarPlugin.messages({
 	en: {
 		title: "Subscription quotas",
 		summary: (tracks: readonly string[]) => `Subscription quotas: ${tracks.join("; ")}`,
-		compact: "Quota",
 		close: "Close",
 		note: "Observed by this computer's commands and snapshots. Not matched to the account selected in Pi Roam.",
-		shortName: (id: QuotaTrackId) => SHORT_NAMES[id],
 		trackName: (id: QuotaTrackId) => NAMES[id],
 		source: (source: QuotaSourceKind): string => (source === "none" ? "Not observed" : SOURCES[source]),
 		percent: percentLeft,
@@ -73,25 +68,30 @@ export const messages = quotaBarPlugin.messages({
 			`${NAMES[id]}: ${percentLeft(percent)} left${level === "crit" ? ", almost used up" : level === "warn" ? ", low" : ""}`,
 		spokenUnknown: (id: QuotaTrackId, reason: QuotaReasonCode) => `${NAMES[id]}: ${REASONS[reason]}`,
 		reason: (reason: QuotaReasonCode) => REASONS[reason],
-		windowName: (kind: QuotaWindowKind): string => (kind === "5h" ? "5 hours" : "Week"),
+		windowName: (kind: QuotaWindowKind): string => (kind === "5h" ? "5h" : "Week"),
 		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]}, ${kind === "5h" ? "5 hours" : "week"}`,
 		resets: (atMs: number) => `Resets ${formatTime(atMs, RESET)}`,
 		resetUnknown: "Reset —",
 		pastReset: "Reset since; waiting for an update",
-		observed: (minutes: number) =>
-			minutes < 1
-				? "Just now"
-				: minutes < 60
-					? `${formatNumber(minutes)} min ago`
-					: `${formatNumber(Math.floor(minutes / 60))} h ago`,
+		resetIn: (minutes: number) => {
+			if (minutes < 1) return "<1m";
+			if (minutes < HOUR) return `${minutes}m`;
+			if (minutes < DAY) return `${Math.floor(minutes / HOUR)}h ${minutes % HOUR}m`;
+			return `${Math.floor(minutes / DAY)}d ${Math.floor((minutes % DAY) / HOUR)}h`;
+		},
+		resetShort: "Reset",
+		observed: (minutes: number) => {
+			if (minutes < 1) return "Just now";
+			if (minutes < HOUR) return `${formatNumber(minutes)} min ago`;
+			if (minutes < DAY) return `${formatNumber(Math.floor(minutes / HOUR))} h ago`;
+			return `${formatNumber(Math.floor(minutes / DAY))} d ago`;
+		},
 	},
 	ja: {
 		title: "サブスク残量",
 		summary: (tracks: readonly string[]) => `サブスク残量: ${tracks.join("、")}`,
-		compact: "残量",
 		close: "閉じる",
 		note: "ローカル CLI／スナップショット観測。Roam 選択中アカウントとは未照合",
-		shortName: (id: QuotaTrackId) => SHORT_NAMES[id],
 		trackName: (id: QuotaTrackId) => NAMES[id],
 		source: (source: QuotaSourceKind) => (source === "none" ? "未取得" : SOURCES[source]),
 		percent: percentLeft,
@@ -100,16 +100,23 @@ export const messages = quotaBarPlugin.messages({
 			`${NAMES[id]}: 残り ${percentLeft(percent)}${level === "crit" ? "（残りわずか）" : level === "warn" ? "（少なめ）" : ""}`,
 		spokenUnknown: (id: QuotaTrackId, reason: QuotaReasonCode) => `${NAMES[id]}: ${REASONS_JA[reason]}`,
 		reason: (reason: QuotaReasonCode) => REASONS_JA[reason],
-		windowName: (kind: QuotaWindowKind) => (kind === "5h" ? "5 時間" : "週"),
+		windowName: (kind: QuotaWindowKind) => (kind === "5h" ? "5時間" : "週"),
 		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]} ${kind === "5h" ? "5 時間枠" : "週枠"}`,
 		resets: (atMs: number) => `${formatTime(atMs, RESET)} にリセット`,
 		resetUnknown: "リセット —",
 		pastReset: "リセット済み・更新待ち",
-		observed: (minutes: number) =>
-			minutes < 1
-				? "たった今"
-				: minutes < 60
-					? `${formatNumber(minutes)}分前`
-					: `${formatNumber(Math.floor(minutes / 60))}時間前`,
+		resetIn: (minutes: number) => {
+			if (minutes < 1) return "1分未満";
+			if (minutes < HOUR) return `${minutes}分`;
+			if (minutes < DAY) return `${Math.floor(minutes / HOUR)}時間${minutes % HOUR}分`;
+			return `${Math.floor(minutes / DAY)}日${Math.floor((minutes % DAY) / HOUR)}時間`;
+		},
+		resetShort: "リセット済み",
+		observed: (minutes: number) => {
+			if (minutes < 1) return "たった今";
+			if (minutes < HOUR) return `${formatNumber(minutes)}分前`;
+			if (minutes < DAY) return `${formatNumber(Math.floor(minutes / HOUR))}時間前`;
+			return `${formatNumber(Math.floor(minutes / DAY))}日前`;
+		},
 	},
 });

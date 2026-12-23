@@ -1,28 +1,129 @@
-/* The quota bar: its button's four quotas in one row, and its details' four rows. Elanor's tokens only. */
+/* The quota bar: its four rings in the title bar, and its details' four rows. Elanor's tokens only. */
 
-.summary,
-.dots {
+.rings {
 	display: flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-medium);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+	gap: 2px;
 }
 
-.dots {
-	gap: var(--semantic-dimension-space-gap-x-small);
+/* In pixels, as the title bar's icons: the rings don't outgrow the bar when the text is larger. */
+.ringButton {
+	display: grid;
+	place-items: center;
+	flex: none;
+	inline-size: 28px;
+	block-size: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: none;
+	cursor: pointer;
 }
 
-.segment[data-quota-level="none"] {
-	color: var(--semantic-color-text-secondary);
+.ringButton:is(:hover, [aria-expanded="true"]) {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.segment:is([data-quota-level="warn"], [data-quota-level="crit"]) {
-	font-weight: 600;
+.ringButton:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
-.segment[data-quota-level="crit"] {
-	color: var(--semantic-color-text-negative);
+.ringButton:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.phoneRing {
+	display: inline-flex;
+}
+
+.ring {
+	display: block;
+	overflow: visible;
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+[data-quota-stale="true"] > .ring {
+	opacity: 0.55;
+}
+
+.ringTrack,
+.ringArc {
+	stroke-width: 2.5;
+}
+
+.ringTrack {
+	stroke: var(--semantic-color-border-primary);
+	stroke-opacity: 0.35;
+}
+
+.ringTrack[data-quota-dashed="true"] {
+	stroke-dasharray: 2.5 3;
+	stroke-opacity: 0.5;
+}
+
+/* The colour of what is left: the arc, the badge and the details' bars. */
+[data-quota-level] {
+	--quota-color: var(--semantic-color-icon-primary);
+}
+
+[data-quota-level="warn"] {
+	--quota-color: var(--semantic-color-border-warning);
+}
+
+[data-quota-level="crit"] {
+	--quota-color: var(--semantic-color-border-negative);
+}
+
+.ringArc {
+	stroke: var(--quota-color);
+	transition: stroke-dashoffset var(--semantic-transition-movement-indicator);
+}
+
+.badgeHalo {
+	fill: var(--semantic-color-background-canvas);
+}
+
+.badgeFill {
+	fill: var(--quota-color);
+}
+
+.badgeMark {
+	stroke: var(--semantic-color-background-canvas);
+	stroke-width: 1.5;
+}
+
+/* Hues away from the yellow and the red of a low quota. */
+.glyph {
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.6;
+}
+
+.glyph[data-quota-glyph="claude-code"] {
+	stroke: color-mix(
+		in oklch,
+		var(--semantic-color-background-fill-data-viz-200) 82%,
+		var(--semantic-color-text-primary)
+	);
+}
+
+.glyph[data-quota-glyph="google-agy"] {
+	stroke: var(--semantic-color-text-message-sender-4);
+}
+
+.glyph[data-quota-glyph="google-gemini-app"] {
+	stroke: var(--semantic-color-text-message-sender-1);
+}
+
+.glyph[data-quota-glyph="openai-codex"] {
+	stroke: var(--semantic-color-text-message-sender-3);
+}
+
+.tooltip {
+	inline-size: min(20rem, calc(100vw - 1rem));
 }
 
 .popup {
@@ -32,11 +133,14 @@
 }
 
 .header,
-.line {
+.trackHead {
 	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
+	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.header {
+	justify-content: space-between;
 }
 
 .details,
@@ -48,13 +152,97 @@
 }
 
 .tracks {
-	gap: var(--semantic-dimension-space-gap-large);
+	gap: var(--semantic-dimension-space-gap-x-small);
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
+.track {
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.track[data-selected="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.headGlyph {
+	flex: none;
+}
+
+.trackHead > h3 {
+	font: var(--semantic-typography-ui-label);
+	white-space: nowrap;
+}
+
+.trackHead > :last-child {
+	margin-inline-start: auto;
+	text-align: end;
+}
+
+/* One grid for a quota's windows, so their columns line up. */
+.windows {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) auto minmax(2.5rem, 1fr) auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.window {
+	display: contents;
+}
+
+.window[data-quota-window-state="reset"] > * {
+	opacity: 0.5;
+}
+
+.percent,
+.window > :last-child {
+	text-align: end;
+}
+
+.bar {
+	display: block;
+	overflow: hidden;
+	block-size: var(--semantic-dimension-size-xxx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.barFill {
+	display: block;
+	block-size: 100%;
+	background: var(--quota-color);
+}
+
 .quiet {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+@media (forced-colors: active) {
+	[data-quota-level] {
+		--quota-color: Highlight;
+	}
+
+	.ringTrack {
+		stroke: GrayText;
+		stroke-opacity: 1;
+	}
+
+	.glyph[data-quota-glyph] {
+		stroke: CanvasText;
+	}
+
+	.badgeHalo {
+		fill: Canvas;
+	}
+
+	.badgeMark {
+		stroke: HighlightText;
+	}
 }

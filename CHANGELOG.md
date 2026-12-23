@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The title bar shows each quota as a ring with its provider's glyph, in place of text. A ring's tooltip has that quota's numbers.
+- The details show each window as a row with a bar and the time left until it resets.
+
 ## [0.1.0]
 
 The first release.
