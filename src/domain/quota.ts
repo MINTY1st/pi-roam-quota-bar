@@ -39,13 +39,21 @@ export type FileRead =
 	| { readonly kind: "missing" }
 	| { readonly kind: "failed"; readonly reason: FileFailure };
 
-/** Why a command gave no quota. */
-export type ProbeFailure = Extract<
-	QuotaReasonCode,
-	"not-installed" | "not-signed-in" | "timeout" | "too-large" | "parse-error" | "exec-failed"
->;
+/** Why a command, or Claude's own answer, gave no quota. */
+export type ProbeFailure =
+	| FileFailure
+	| Extract<
+			QuotaReasonCode,
+			| "not-installed"
+			| "not-signed-in"
+			| "credentials-expired"
+			| "timeout"
+			| "parse-error"
+			| "exec-failed"
+			| "request-failed"
+	  >;
 
-/** A command's last answer; pending: it hasn't answered yet. */
+/** A probe's last answer; pending: it hasn't answered yet. */
 export type ProbeRead =
 	| { readonly kind: "found"; readonly candidate: QuotaCandidate }
 	| { readonly kind: "failed"; readonly reason: ProbeFailure }
@@ -53,6 +61,8 @@ export type ProbeRead =
 
 /** Everything the four tracks are worked out from. */
 export type QuotaInputs = {
+	/** Pending also while it is switched off. */
+	readonly claudeOAuth: ProbeRead;
 	readonly claudeState: FileRead;
 	readonly snapshot: FileRead;
 	readonly agy: ProbeRead;
@@ -68,8 +78,9 @@ const COMPANIES: Readonly<Record<QuotaTrackId, QuotaCompany>> = {
 
 /** The four tracks, always all of them and in this order. */
 export function evaluateQuota(inputs: QuotaInputs, nowMs: number): QuotaSnapshotView {
-	const { claudeState, snapshot, agy, codex } = inputs;
-	const claude = newerOf(claudeCandidate(claudeState), snapshotCandidate(snapshot, "claude-code", planWindow));
+	const { claudeOAuth, claudeState, snapshot, agy, codex } = inputs;
+	const claudeFiles = newerOf(claudeCandidate(claudeState), snapshotCandidate(snapshot, "claude-code", planWindow));
+	const claude = newerOf(probed(claudeOAuth), claudeFiles);
 	const antigravity = newerOf(probed(agy), snapshotCandidate(snapshot, "antigravity", geminiWindow));
 	const geminiApp = snapshotCandidate(snapshot, "gemini-app", activePlanWindow);
 	const openai = newerOf(probed(codex), snapshotCandidate(snapshot, "openai-codex", planWindow));
@@ -77,7 +88,7 @@ export function evaluateQuota(inputs: QuotaInputs, nowMs: number): QuotaSnapshot
 		version: 1,
 		evaluatedAtMs: nowMs,
 		tracks: [
-			quotaTrack("claude-code", claude ?? nothingOf(claudeState, snapshot), nowMs),
+			quotaTrack("claude-code", claude ?? nothingOf(claudeOAuth, claudeState, snapshot), nowMs),
 			quotaTrack("google-agy", antigravity ?? nothingOf(agy, snapshot), nowMs),
 			quotaTrack("google-gemini-app", geminiApp ?? nothingOf(snapshot), nowMs),
 			quotaTrack("openai-codex", openai ?? nothingOf(codex, snapshot), nowMs),
@@ -103,6 +114,65 @@ const CLAUDE_LIMITS = [
 	["five_hour", "5h"],
 	["seven_day", "wk"],
 ] as const;
+
+/** The plan's and the known models' windows in Claude's answer to `api/oauth/usage`. */
+export function claudeOAuthCandidate(data: unknown, observedAtMs: number): QuotaCandidate | undefined {
+	const plan = CLAUDE_LIMITS.flatMap(([key, kind]) => utilizationWindow(kind, fieldOf(data, key)));
+	return candidateOf("claude-oauth", observedAtMs, [...plan, ...modelWindows(data)]);
+}
+
+/** The known models' weekly windows: in `limits`, or in the older answers' own fields when it has no such limit. */
+function modelWindows(data: unknown): readonly QuotaWindowInput[] {
+	const limits = listOf(fieldOf(data, "limits")).slice(0, MAX_CLAUDE_LIMITS);
+	const scoped = limits.filter((limit) => fieldOf(limit, "kind") === "weekly_scoped");
+	if (scoped.length === 0)
+		return [...MODEL_WINDOWS].flatMap(([model, kind]) =>
+			utilizationWindow(kind, fieldOf(data, `seven_day_${model}`)),
+		);
+	return scoped.flatMap((limit) => {
+		const kind = modelWindowKind(fieldOf(fieldOf(fieldOf(limit, "scope"), "model"), "display_name"));
+		const used = percentOf(fieldOf(limit, "percent_precise")) ?? percentOf(fieldOf(limit, "percent"));
+		return kind === undefined ? [] : usedWindow(kind, used, fieldOf(limit, "resets_at"));
+	});
+}
+
+const MAX_CLAUDE_LIMITS = 32;
+
+/** The window of the model a limit names; the name itself goes no further. */
+function modelWindowKind(name: unknown): QuotaWindowKind | undefined {
+	const [, model = ""] = (typeof name === "string" && MODEL_NAME.exec(name)) || [];
+	return MODEL_WINDOWS.get(model.toLowerCase());
+}
+
+const MODEL_NAME = /^(?:claude\s+)?(opus|sonnet|haiku|fable)(?:\s+[\d.]+)?$/i;
+
+const MODEL_WINDOWS: ReadonlyMap<string, QuotaWindowKind> = new Map([
+	["opus", "wk-opus"],
+	["sonnet", "wk-sonnet"],
+	["haiku", "wk-haiku"],
+	["fable", "wk-fable"],
+]);
+
+/** A window that says its use as `utilization`; none if that is no percent. */
+function utilizationWindow(kind: QuotaWindowKind, bucket: unknown): readonly QuotaWindowInput[] {
+	const used = percentOf(fieldOf(bucket, "utilization_precise")) ?? percentOf(fieldOf(bucket, "utilization"));
+	return usedWindow(kind, used, fieldOf(bucket, "resets_at"));
+}
+
+function usedWindow(kind: QuotaWindowKind, used: number | undefined, resetsAt: unknown): readonly QuotaWindowInput[] {
+	return used === undefined ? [] : [{ kind, remaining: 100 - used, resetsAtMs: isoMsOf(resetsAt), active: true }];
+}
+
+function percentOf(value: unknown): number | undefined {
+	return typeof value === "number" && value >= 0 && value <= 100 ? value : undefined;
+}
+
+/** An ISO 8601 time in milliseconds; `Date.parse` alone would take almost any text with a number in it. */
+function isoMsOf(time: unknown): number | null {
+	if (typeof time !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(time)) return null;
+	const parsed = Date.parse(time);
+	return parsed > 0 ? parsed : null;
+}
 
 /** Antigravity's own Gemini windows in what `agy usage --json` printed. */
 export function agyCandidate(data: unknown, observedAtMs: number): QuotaCandidate | undefined {
@@ -233,7 +303,7 @@ function candidateOf(
 	return { source, observedAtMs, windows };
 }
 
-const WINDOW_KINDS: readonly QuotaWindowKind[] = ["5h", "wk"];
+const WINDOW_KINDS: readonly QuotaWindowKind[] = ["5h", "wk", "wk-opus", "wk-sonnet", "wk-haiku", "wk-fable"];
 
 /** The window with less left; one with an unknown rest gives way. */
 function lowerOf(first: QuotaWindowInput, second: QuotaWindowInput): QuotaWindowInput {
@@ -296,7 +366,12 @@ export function levelOf(percent: number | null): QuotaLevel {
 }
 
 /** The reasons that say there is no quota to read, rather than that reading it went wrong. */
-const MISSING_REASONS: ReadonlySet<QuotaReasonCode> = new Set(["not-installed", "not-signed-in", "no-data"]);
+const MISSING_REASONS: ReadonlySet<QuotaReasonCode> = new Set([
+	"not-installed",
+	"not-signed-in",
+	"credentials-expired",
+	"no-data",
+]);
 
 /** A window as shown: past its reset, what is left isn't known (never assumed to be 100%). */
 function windowView({ kind, remaining, resetsAtMs, active }: QuotaWindowInput, nowMs: number): QuotaWindowView {

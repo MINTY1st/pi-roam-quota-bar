@@ -17,6 +17,7 @@ export type QuotaCompany = Static<typeof QuotaCompany>;
 
 export const QuotaSourceKind = union([
 	lit("none"),
+	lit("claude-oauth"),
 	lit("claude-statusline"),
 	lit("snapshot-file"),
 	lit("agy-cli"),
@@ -27,7 +28,15 @@ export type QuotaSourceKind = Static<typeof QuotaSourceKind>;
 export const QuotaStatus = union([lit("ok"), lit("missing"), lit("stale"), lit("error")]);
 export type QuotaStatus = Static<typeof QuotaStatus>;
 
-export const QuotaWindowKind = union([lit("5h"), lit("wk")]);
+/** A plan's windows, then the weekly ones of the models known to have their own. */
+export const QuotaWindowKind = union([
+	lit("5h"),
+	lit("wk"),
+	lit("wk-opus"),
+	lit("wk-sonnet"),
+	lit("wk-haiku"),
+	lit("wk-fable"),
+]);
 export type QuotaWindowKind = Static<typeof QuotaWindowKind>;
 
 export const QuotaLevel = union([lit("ok"), lit("warn"), lit("crit"), lit("none")]);
@@ -37,12 +46,14 @@ export const QuotaReasonCode = union([
 	lit("none"),
 	lit("not-installed"),
 	lit("not-signed-in"),
+	lit("credentials-expired"),
 	lit("timeout"),
 	lit("too-large"),
 	lit("invalid-file"),
 	lit("unsafe-permissions"),
 	lit("parse-error"),
 	lit("exec-failed"),
+	lit("request-failed"),
 	lit("stale"),
 	lit("no-data"),
 ]);
@@ -66,7 +77,7 @@ export const QuotaTrackView = obj({
 	observedAtMs: union([num(), nul()]),
 	summaryPercent: union([int({ min: 0, max: 100 }), nul()]),
 	level: QuotaLevel,
-	windows: arr(QuotaWindowView, { max: 2 }),
+	windows: arr(QuotaWindowView, { max: 6 }),
 });
 export type QuotaTrackView = Static<typeof QuotaTrackView>;
 

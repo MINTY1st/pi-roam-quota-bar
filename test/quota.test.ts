@@ -4,6 +4,7 @@ import { it } from "node:test";
 import { checkValue } from "@earendil-works/pi-roam/v1";
 import {
 	agyCandidate,
+	claudeOAuthCandidate,
 	codexCandidate,
 	evaluateQuota,
 	type QuotaCandidate,
@@ -29,6 +30,7 @@ function observed(windows: readonly QuotaWindowInput[], ageMs = 0): QuotaCandida
 
 const SECOND = 1000;
 const NOTHING: QuotaInputs = {
+	claudeOAuth: { kind: "pending" },
 	claudeState: { kind: "missing" },
 	snapshot: { kind: "missing" },
 	agy: { kind: "failed", reason: "not-installed" },
@@ -297,6 +299,7 @@ it("T016 always gives the four tracks in order, with nothing of the inputs' text
 	assert.ok(agy !== undefined && codex !== undefined);
 	const view = evaluateQuota(
 		{
+			claudeOAuth: { kind: "pending" },
 			claudeState: claudeState(5, NOW, { [planted]: { used: 1 } }),
 			snapshot: snapshot({ "claude-code": track, "gemini-app": track, antigravity: scoped, [planted]: track }),
 			agy: { kind: "found", candidate: agy },
@@ -337,4 +340,167 @@ it("T017 keeps a broken source to its own track", () => {
 	const endless = snapshot({ "gemini-app": provider(33, { fetchedAt: Number.POSITIVE_INFINITY }) });
 	assert.deepEqual(states({ snapshot: endless }), ["missing", "missing", "missing", "missing"]);
 	assert.deepEqual(states({ claudeState: unreadable, snapshot: broken }), ["error", "missing", "ok", "missing"]);
+});
+
+const RESETS_AT = "2026-12-22T13:00:00Z";
+
+/** A window of Claude's usage answer. */
+function claudeBucket(utilization: unknown, more: object = {}) {
+	return { utilization, resets_at: RESETS_AT, ...more };
+}
+
+/** A model's weekly limit in the answer's `limits`. */
+function scopedLimit(name: unknown, percent: unknown, more: object = {}) {
+	return {
+		kind: "weekly_scoped",
+		percent,
+		resets_at: RESETS_AT,
+		scope: { model: { display_name: name } },
+		...more,
+	};
+}
+
+/** What is used of each window the answer has, by kind. */
+function claudeLeft(data: unknown) {
+	return claudeOAuthCandidate(data, NOW)?.windows.map(({ kind, remaining }) => [kind, remaining]);
+}
+
+it("T058 reads Claude's plan windows, the precise use first, with their resets", () => {
+	const usage = { seven_day: claudeBucket(30), five_hour: claudeBucket(12, { utilization_precise: 12.5 }) };
+	assert.deepEqual(claudeOAuthCandidate(usage, NOW), {
+		source: "claude-oauth",
+		observedAtMs: NOW,
+		windows: [
+			{ kind: "5h", remaining: 87.5, resetsAtMs: NOW + HOUR, active: true },
+			{ kind: "wk", remaining: 70, resetsAtMs: NOW + HOUR, active: true },
+		],
+	});
+	assert.deepEqual(claudeLeft({ five_hour: claudeBucket(12, { utilization_precise: "PLANTED" }) }), [["5h", 88]]);
+	for (const resets_at of ["PLANTED", "5", "1960-01-01T00:00:00Z", 5, null, undefined]) {
+		const read = claudeOAuthCandidate({ five_hour: claudeBucket(1, { resets_at }) }, NOW);
+		assert.equal(read?.windows[0]?.resetsAtMs, null, String(resets_at));
+	}
+});
+
+it("T058 reads the known models' weekly limits in a fixed order, and no other's", () => {
+	const limits = [
+		scopedLimit("Claude Fable 5.2", 40),
+		scopedLimit("haiku", 30),
+		scopedLimit("Sonnet 5.5", 20, { percent_precise: 20.5 }),
+		scopedLimit("Opus", 10),
+		scopedLimit("Opus", 15),
+		scopedLimit("PLANTED", 99),
+		scopedLimit("PLANTED-Opus", 98),
+		scopedLimit("Opus PLANTED", 97),
+		scopedLimit(null, 96),
+		{ ...scopedLimit("Opus", 95), kind: "five_hour_scoped" },
+	];
+	const expected = [
+		["wk", 95],
+		["wk-opus", 85],
+		["wk-sonnet", 79.5],
+		["wk-haiku", 70],
+		["wk-fable", 60],
+	];
+	const usage = { seven_day: claudeBucket(5), limits, seven_day_opus: claudeBucket(94) };
+	assert.deepEqual(claudeLeft(usage), expected);
+	const filler = Array(32).fill({ kind: "other" });
+	assert.equal(claudeLeft({ limits: [...filler, scopedLimit("Opus", 1)] }), undefined, "past the first 32");
+});
+
+it("T058 falls back to the older per-model fields only without any scoped limit", () => {
+	const older = {
+		seven_day_fable: claudeBucket(4),
+		seven_day_haiku: claudeBucket(3),
+		seven_day_sonnet: claudeBucket(2, { utilization_precise: 2.5 }),
+		seven_day_opus: claudeBucket(1),
+		seven_day_PLANTED: claudeBucket(99),
+	};
+	const expected = [
+		["wk-opus", 99],
+		["wk-sonnet", 97.5],
+		["wk-haiku", 97],
+		["wk-fable", 96],
+	];
+	assert.deepEqual(claudeLeft(older), expected);
+	assert.deepEqual(claudeLeft({ ...older, limits: [{ kind: "session" }] }), expected);
+	assert.equal(claudeLeft({ ...older, limits: [scopedLimit("PLANTED", 5)] }), undefined);
+});
+
+it("T058 drops values out of range and every text, and passes the page's schema", () => {
+	for (const used of [-1, 100.1, Number.NaN, Number.POSITIVE_INFINITY, "5", null, undefined]) {
+		assert.equal(claudeLeft({ five_hour: claudeBucket(used), limits: [scopedLimit("Opus", used)] }), undefined);
+	}
+	for (const data of [undefined, null, "PLANTED", [], {}, { five_hour: "PLANTED" }, { limits: "PLANTED" }])
+		assert.equal(claudeLeft(data), undefined);
+	assert.equal(claudeLeft(Object.create({ five_hour: claudeBucket(5) })), undefined, "inherited");
+	assert.equal(claudeOAuthCandidate({ five_hour: claudeBucket(5) }, Number.NaN), undefined);
+	const note = { note: "PLANTED" };
+	const models = ["Opus", "Sonnet", "Haiku", "Fable"].map((name) => scopedLimit(name, 100, note));
+	const usage = { ...note, five_hour: claudeBucket(0, note), seven_day: claudeBucket(100, note), limits: models };
+	const candidate = claudeOAuthCandidate(usage, NOW);
+	assert.ok(candidate !== undefined);
+	const track = quotaTrack("claude-code", candidate, NOW);
+	assert.equal(track.windows.length, 6);
+	assert.deepEqual([track.summaryPercent, track.level], [0, "crit"], "a model's limit counts too");
+	const view = { ...evaluateQuota(NOTHING, NOW) };
+	const [, ...others] = view.tracks;
+	view.tracks = [track, ...others];
+	assert.equal(checkValue(QuotaSnapshotView, view), undefined);
+	assert.ok(!JSON.stringify(view).includes("PLANTED"));
+});
+
+/** Claude's own answer with `used` percent of the 5h window used, `ageMs` old. */
+function claudeFound(used: number, ageMs = 0): QuotaInputs["claudeOAuth"] {
+	const candidate = claudeOAuthCandidate({ five_hour: claudeBucket(used) }, NOW - ageMs);
+	assert.ok(candidate !== undefined);
+	return { kind: "found", candidate };
+}
+
+it("T059 takes the newest of Claude's three observations, its own answer when they are as new", () => {
+	const saved = (ageMs: number) => snapshot({ "claude-code": provider(44, { fetchedAt: NOW - ageMs }) });
+	const sourceOf = (oauthAgeMs: number, stateAgeMs: number, savedAgeMs: number) =>
+		trackOf("claude-code", {
+			claudeOAuth: claudeFound(20, oauthAgeMs),
+			claudeState: claudeState(30, NOW - stateAgeMs),
+			snapshot: saved(savedAgeMs),
+		}).source;
+	assert.equal(sourceOf(0, 0, 0), "claude-oauth");
+	assert.equal(sourceOf(0, MINUTE, MINUTE), "claude-oauth");
+	assert.equal(sourceOf(MINUTE, 0, 0), "claude-statusline");
+	assert.equal(sourceOf(MINUTE, MINUTE, 0), "snapshot-file");
+	assert.equal(sourceOf(MINUTE, MINUTE, 2 * MINUTE), "claude-oauth");
+	assert.equal(trackOf("claude-code", { claudeOAuth: claudeFound(20) }).summaryPercent, 80);
+});
+
+it("T059 falls back to the files when Claude's answer fails, else says safely why there is none", () => {
+	const reasons = [
+		["not-signed-in", "missing"],
+		["credentials-expired", "missing"],
+		["request-failed", "error"],
+		["timeout", "error"],
+		["too-large", "error"],
+		["parse-error", "error"],
+		["unsafe-permissions", "error"],
+		["invalid-file", "error"],
+	] as const;
+	for (const [reason, status] of reasons) {
+		const claudeOAuth = { kind: "failed", reason } as const;
+		const filed = trackOf("claude-code", { claudeOAuth, claudeState: claudeState(30) });
+		assert.deepEqual([filed.status, filed.source, filed.summaryPercent], ["ok", "claude-statusline", 70]);
+		const saved = trackOf("claude-code", { claudeOAuth, snapshot: snapshot({ "claude-code": provider(44) }) });
+		assert.deepEqual([saved.status, saved.source, saved.summaryPercent], ["ok", "snapshot-file", 44]);
+		const none = trackOf("claude-code", { claudeOAuth, claudeState: { kind: "failed", reason: "too-large" } });
+		assert.deepEqual([none.status, none.reason, none.source], [status, reason, "none"]);
+	}
+});
+
+it("T059 goes by the files alone while Claude's answer is pending, as when it is switched off", () => {
+	const claudeOAuth = { kind: "pending" } as const;
+	const filed = trackOf("claude-code", { claudeOAuth, claudeState: claudeState(30) });
+	assert.deepEqual([filed.source, filed.summaryPercent], ["claude-statusline", 70]);
+	const broken = trackOf("claude-code", { claudeOAuth, claudeState: { kind: "failed", reason: "invalid-file" } });
+	assert.deepEqual([broken.status, broken.reason], ["error", "invalid-file"]);
+	const none = trackOf("claude-code", { claudeOAuth });
+	assert.deepEqual([none.status, none.reason], ["missing", "no-data"]);
 });

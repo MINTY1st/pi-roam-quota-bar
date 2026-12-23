@@ -5,7 +5,7 @@
 import { isAbsolute, join } from "node:path";
 import { defineFacet, oneOf, type RegistryValue } from "@earendil-works/pi-roam/v1";
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { evaluateQuota } from "./domain/quota.ts";
+import { evaluateQuota, type ProbeRead } from "./domain/quota.ts";
 import { QuotaSnapshotView, QuotaView } from "./own.ts";
 import { quotaBarPlugin } from "./plugin.ts";
 import { agyProbe } from "./server/agy.server.ts";
@@ -46,7 +46,8 @@ export default defineFacet((host) => {
 });
 
 const NOT_READ: StateFiles = { claudeState: { kind: "missing" }, snapshot: { kind: "missing" } };
-const NOTHING_YET = evaluateQuota({ ...NOT_READ, agy: { kind: "pending" }, codex: { kind: "pending" } }, 0);
+const PENDING: ProbeRead = { kind: "pending" };
+const NOTHING_YET = evaluateQuota({ ...NOT_READ, claudeOAuth: PENDING, agy: PENDING, codex: PENDING }, 0);
 const MINUTE_MS = 60_000;
 
 /** The files and commands read again and again from `start` to `stop`, each change told to `show`. */
@@ -100,7 +101,10 @@ class QuotaReading {
 	#evaluate(): void {
 		if (this.#stopped.signal.aborted) return;
 		const { agy, codex } = this.#probes;
-		const read = evaluateQuota({ ...this.#files, agy: agy.latest(), codex: codex.latest() }, Date.now());
+		const read = evaluateQuota(
+			{ ...this.#files, claudeOAuth: PENDING, agy: agy.latest(), codex: codex.latest() },
+			Date.now(),
+		);
 		const tracks = JSON.stringify(read.tracks);
 		if (tracks === this.#shown) return;
 		this.#shown = tracks;

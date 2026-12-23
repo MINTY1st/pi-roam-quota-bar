@@ -16,23 +16,40 @@ const NAMES: Readonly<Record<QuotaTrackId, string>> = {
 };
 
 const SOURCES = {
+	"claude-oauth": "Claude OAuth",
 	"claude-statusline": "statusLine",
 	"snapshot-file": "snapshot",
 	"agy-cli": "agy CLI",
 	"codex-app-server": "Codex App Server",
 } as const;
 
+/** The models with a weekly window of their own. */
+const WEEKLY_MODELS = {
+	"wk-opus": "Opus",
+	"wk-sonnet": "Sonnet",
+	"wk-haiku": "Haiku",
+	"wk-fable": "Fable",
+} as const;
+
+/** A window's name, from the words for the plan's two: a model's week says whose it is. */
+function windowText(kind: QuotaWindowKind, fiveHours: string, week: string): string {
+	if (kind === "5h") return fiveHours;
+	return kind === "wk" ? week : `${week} (${WEEKLY_MODELS[kind]})`;
+}
+
 const REASONS: Readonly<Record<QuotaReasonCode, string>> = {
 	none: "Not observed yet",
 	"no-data": "Not observed yet",
 	"not-installed": "Not observed: the command isn't installed",
 	"not-signed-in": "Not observed: the command isn't signed in",
+	"credentials-expired": "Not observed: Claude credentials expired",
 	timeout: "Not observed: the command took too long",
 	"too-large": "Not observed: too much data",
 	"invalid-file": "Not observed: the state file isn't valid",
 	"unsafe-permissions": "Not observed: others can open the state file",
 	"parse-error": "Not observed: the answer can't be read",
 	"exec-failed": "Not observed: the command failed",
+	"request-failed": "Not observed: the usage request failed",
 	stale: "Waiting for an update",
 };
 
@@ -41,12 +58,14 @@ const REASONS_JA: Readonly<Record<QuotaReasonCode, string>> = {
 	"no-data": "未取得",
 	"not-installed": "未取得（コマンド未導入）",
 	"not-signed-in": "未取得（未ログイン）",
+	"credentials-expired": "未取得（認証期限切れ）",
 	timeout: "未取得（時間切れ）",
 	"too-large": "未取得（データが大きすぎます）",
 	"invalid-file": "未取得（状態ファイルが不正）",
 	"unsafe-permissions": "未取得（状態ファイルの権限が不正）",
 	"parse-error": "未取得（読み取れない形式）",
 	"exec-failed": "未取得（コマンド失敗）",
+	"request-failed": "未取得（通信失敗）",
 	stale: "更新待ち",
 };
 
@@ -68,8 +87,8 @@ export const messages = quotaBarPlugin.messages({
 			`${NAMES[id]}: ${percentLeft(percent)} left${level === "crit" ? ", almost used up" : level === "warn" ? ", low" : ""}`,
 		spokenUnknown: (id: QuotaTrackId, reason: QuotaReasonCode) => `${NAMES[id]}: ${REASONS[reason]}`,
 		reason: (reason: QuotaReasonCode) => REASONS[reason],
-		windowName: (kind: QuotaWindowKind): string => (kind === "5h" ? "5h" : "Week"),
-		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]}, ${kind === "5h" ? "5 hours" : "week"}`,
+		windowName: (kind: QuotaWindowKind) => windowText(kind, "5h", "Week"),
+		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]}, ${windowText(kind, "5 hours", "week")}`,
 		resets: (atMs: number) => `Resets ${formatTime(atMs, RESET)}`,
 		resetUnknown: "Reset —",
 		pastReset: "Reset since; waiting for an update",
@@ -100,8 +119,8 @@ export const messages = quotaBarPlugin.messages({
 			`${NAMES[id]}: 残り ${percentLeft(percent)}${level === "crit" ? "（残りわずか）" : level === "warn" ? "（少なめ）" : ""}`,
 		spokenUnknown: (id: QuotaTrackId, reason: QuotaReasonCode) => `${NAMES[id]}: ${REASONS_JA[reason]}`,
 		reason: (reason: QuotaReasonCode) => REASONS_JA[reason],
-		windowName: (kind: QuotaWindowKind) => (kind === "5h" ? "5時間" : "週"),
-		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]} ${kind === "5h" ? "5 時間枠" : "週枠"}`,
+		windowName: (kind: QuotaWindowKind) => windowText(kind, "5時間", "週"),
+		bar: (id: QuotaTrackId, kind: QuotaWindowKind) => `${NAMES[id]} ${windowText(kind, "5 時間枠", "週枠")}`,
 		resets: (atMs: number) => `${formatTime(atMs, RESET)} にリセット`,
 		resetUnknown: "リセット —",
 		pastReset: "リセット済み・更新待ち",

@@ -504,3 +504,63 @@ it("T014 opens the details in a sheet on a phone, and has a button for each ring
 	page.behavior.setViewport(DESKTOP);
 	await waitFor(() => assert.equal(item()?.querySelectorAll("button[data-quota-track]").length, 4), SOON);
 });
+
+const MODEL_TEXTS = [
+	{
+		language: "en",
+		title: "Subscription quotas",
+		names: ["5h", "Week", "Week (Opus)", "Week (Sonnet)", "Week (Haiku)", "Week (Fable)"],
+		bars: [
+			"Claude, 5 hours",
+			"Claude, week",
+			...["Opus", "Sonnet", "Haiku", "Fable"].map((model) => `Claude, week (${model})`),
+		],
+		reasons: ["Not observed: Claude credentials expired", "Not observed: the usage request failed"],
+	},
+	{
+		language: "ja",
+		title: "サブスク残量",
+		names: ["5時間", "週", "週 (Opus)", "週 (Sonnet)", "週 (Haiku)", "週 (Fable)"],
+		bars: [
+			"Claude 5 時間枠",
+			"Claude 週枠",
+			...["Opus", "Sonnet", "Haiku", "Fable"].map((model) => `Claude 週枠 (${model})`),
+		],
+		reasons: ["未取得（認証期限切れ）", "未取得（通信失敗）"],
+	},
+] as const;
+
+for (const { language, title, names, bars, reasons } of MODEL_TEXTS) {
+	it(`T070 shows Claude's own answer with each model's week, and why there is none (${language})`, async () => {
+		const kinds = ["5h", "wk", "wk-opus", "wk-sonnet", "wk-haiku", "wk-fable"] as const;
+		const windows = kinds.map((kind, place) => ({
+			kind,
+			remainingPercent: 90 - place,
+			resetsAtMs: null,
+			pastReset: false,
+		}));
+		const expired = { ...UNOBSERVED, status: "missing", reason: "credentials-expired" } as const;
+		const failed = { ...UNOBSERVED, status: "error", reason: "request-failed" } as const;
+		snapshot.set(quotas([{ source: "claude-oauth", windows }, expired, failed]));
+		await opened(true, { language });
+		await page.user.click(await button());
+		const dialog = await page.screen.findByRole("dialog", { name: title }, SOON);
+		const [claude, ...others] = within(dialog).getAllByRole("listitem");
+		assert.ok(claude);
+		within(claude).getByText(/^Claude OAuth · /);
+		assert.deepEqual(
+			cellsOf(claude),
+			names.map((name, place) => [name, `${90 - place}%`, "—"]),
+		);
+		assert.deepEqual(
+			within(claude)
+				.getAllByRole("progressbar")
+				.map((bar) => bar.getAttribute("aria-label")),
+			bars,
+		);
+		for (const [place, reason] of reasons.entries()) {
+			assert.ok(others[place]?.textContent?.includes(reason), reason);
+			assert.ok(rings()[place + 1]?.getAttribute("aria-label")?.endsWith(`: ${reason}`), reason);
+		}
+	});
+}
