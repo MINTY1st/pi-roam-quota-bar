@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2] - 2026-12-23
+
+### Added
+
+- Auto-refresh Claude subscription quotas directly from Pi Roam via read-only `~/.claude/.credentials.json` and `GET https://api.anthropic.com/api/oauth/usage` (5-minute cache, backoff, latest-observation merge with `claude-code.json` / `snapshot.json`, and safe fallback on error or expiry).
+- Owner-only toggle switch in the details popover/sheet (default on, persisted in SQLite) to disable Claude OAuth requests and abort any in-flight check immediately.
+- Per-model weekly quota rows for Claude (Opus, Sonnet, Haiku, Fable) in English and Japanese.
+
 ## [0.1.1] - 2026-12-23
 
 ### Changed
