@@ -1,7 +1,7 @@
 // What the server tells the page: closed enums, numbers and booleans only. There is no free text on purpose, so a
 // token, an account ID, a path or an exception's words can't reach the page.
 
-import { arr, bool, int, lit, nul, num, obj, Server, type Static, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, lit, method, nul, num, obj, Server, type Static, union } from "@earendil-works/pi-roam/v1";
 import { quotaBarPlugin } from "./plugin.ts";
 
 export const QuotaTrackId = union([
@@ -89,11 +89,15 @@ export const QuotaSnapshotView = obj({
 });
 export type QuotaSnapshotView = Static<typeof QuotaSnapshotView>;
 
-/** The quotas for the page; the server admits owners only (`admitOwner`). */
+/** Turns the reading of Claude's usage with Claude Code's credentials on or off. */
+export const SetClaudeOAuth = method(obj({ enabled: bool() }), nul());
+
+/** The quotas for the page, and their one setting; the server admits owners only (`admitOwner`). */
 export const QuotaView = quotaBarPlugin.remote("view", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { snapshot: QuotaSnapshotView },
+	state: { snapshot: QuotaSnapshotView, claudeOAuthEnabled: bool() },
+	methods: { setClaudeOAuth: SetClaudeOAuth },
 });

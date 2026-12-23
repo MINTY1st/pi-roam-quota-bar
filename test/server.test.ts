@@ -2,7 +2,8 @@
 // one reading, and that it ends with the last page. `agy` and `codex` are scripts of the test's, first on `PATH`; the
 // files are in the test server's own home.
 import assert from "node:assert/strict";
-import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import files, { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, it, mock } from "node:test";
@@ -70,6 +71,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	mock.restoreAll();
+	syncBuiltinESMExports();
 	minuteTimers.clear();
 	await server?.close(context);
 	process.env.PATH = REAL_PATH;
@@ -112,8 +114,8 @@ async function writeState(
 		windows: [{ kind: "5h", remainingPercent: 78 }],
 		email: "PLANTED",
 	};
-	const files = { "claude-code.json": claude, "snapshot.json": { v: 1, providers: { "gemini-app": gemini } } };
-	for (const [name, content] of Object.entries(files)) {
+	const states = { "claude-code.json": claude, "snapshot.json": { v: 1, providers: { "gemini-app": gemini } } };
+	for (const [name, content] of Object.entries(states)) {
 		await writeFile(join(folder, name), JSON.stringify(content), { mode: 0o600 });
 	}
 }
@@ -263,3 +265,140 @@ async function isRunning(pid: number): Promise<boolean> {
 async function eventually(done: () => Promise<boolean>): Promise<void> {
 	while (!(await done())) await new Promise((resolve) => setTimeout(resolve, 10));
 }
+
+const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const CLAUDE_USAGE = {
+	five_hour: { utilization: 25, resets_at: null },
+	limits: [{ kind: "weekly_scoped", percent: 40, scope: { model: { display_name: "Opus" } } }],
+	account: "PLANTED",
+};
+
+/** Signs Claude Code in, in the server's home; counts the reads of its credentials and answers its usage requests. */
+async function claudeSignedIn(
+	answer: (signal: AbortSignal) => Promise<Response> = async () => Response.json(CLAUDE_USAGE),
+) {
+	const folder = join(server.home, ".claude");
+	await mkdir(folder, { recursive: true });
+	await chmod(folder, 0o755);
+	const login = { accessToken: "PLANTED-SECRET-TOKEN", expiresAt: Date.now() + 60 * MINUTE };
+	await writeFile(join(folder, ".credentials.json"), JSON.stringify({ claudeAiOauth: login }), { mode: 0o600 });
+	const seen = { reads: 0, requests: [] as AbortSignal[], answer };
+	const { open, lstat } = files;
+	mock.method(files, "open", (...args: Parameters<typeof open>) => {
+		if (String(args[0]).includes(".claude")) seen.reads += 1;
+		return open(...args);
+	});
+	mock.method(files, "lstat", (...args: Parameters<typeof lstat>) => {
+		if (String(args[0]).endsWith(".claude")) seen.reads += 1;
+		return lstat(...args);
+	});
+	syncBuiltinESMExports();
+	const { fetch } = globalThis;
+	mock.method(globalThis, "fetch", (url: string | URL | Request, options?: RequestInit) => {
+		if (String(url) !== USAGE_URL) return fetch(url, options);
+		assert.ok(options?.signal);
+		seen.requests.push(options.signal);
+		return seen.answer(options.signal);
+	});
+	return seen;
+}
+
+/** An answer that never comes, unless its request is stopped. */
+const never = (signal: AbortSignal) =>
+	new Promise<Response>((_resolve, reject) => {
+		signal.addEventListener("abort", () => reject(signal.reason));
+	});
+
+const claudeSource = ({ tracks }: QuotaSnapshotView) => tracks[0]?.source;
+
+it("T065 asks Claude's usage for an owner without being told to, and sends its windows alone", async () => {
+	await writeState(58);
+	const seen = await claudeSignedIn();
+	const held = await complete(await server.client(owner, context), 60);
+	const [claude] = held.snapshot.value.tracks;
+	assert.equal(held.claudeOAuthEnabled.value, true);
+	assert.equal(claude?.source, "claude-oauth");
+	assert.deepEqual(
+		claude?.windows.map(({ kind, remainingPercent }) => [kind, remainingPercent]),
+		[
+			["5h", 75],
+			["wk-opus", 60],
+		],
+	);
+	const wire = JSON.stringify(held.snapshot.value);
+	for (const secret of ["PLANTED", "display_name", "utilization", server.home])
+		assert.ok(!wire.includes(secret), secret);
+	assert.equal(seen.requests.length, 1);
+	assert.deepEqual(server.errors, []);
+});
+
+it("T066 stops a running request at once when it is turned off, and reads and asks nothing after", async () => {
+	await writeState(58);
+	const seen = await claudeSignedIn();
+	const held = await complete(await server.client(owner, context), 60);
+	await held.setClaudeOAuth({ enabled: false }, context);
+	await until(held.snapshot, (now) => claudeSource(now) === "claude-statusline", within("the files", context));
+	assert.equal(held.claudeOAuthEnabled.value, false);
+	assert.equal(percents(held.snapshot.value)[0], 42);
+
+	seen.answer = never;
+	await held.setClaudeOAuth({ enabled: true }, context);
+	await eventually(async () => seen.requests.length === 2);
+	assert.equal(seen.requests[1]?.aborted, false);
+	await held.setClaudeOAuth({ enabled: false }, context);
+	await eventually(async () => seen.requests[1]?.aborted === true);
+	const { reads } = seen;
+	assert.ok(reads > 0);
+	passMinute();
+	await writeState(95);
+	passMinute();
+	await until(held.snapshot, (now) => percents(now)[0] === 5, within("the files' change", context));
+	assert.deepEqual([seen.reads, seen.requests.length], [reads, 2]);
+	assert.deepEqual(server.errors, []);
+});
+
+it("T067 keeps the setting over an apply and a restart: off, it reads nothing; on again, it asks at once", async () => {
+	await writeState(58);
+	const seen = await claudeSignedIn();
+	const first = await complete(await server.client(owner, context), 60);
+	await first.setClaudeOAuth({ enabled: false }, context);
+	await until(first.snapshot, (now) => claudeSource(now) === "claude-statusline", within("the files", context));
+	const before = [seen.reads, seen.requests.length];
+
+	await appendFile(join(plugin, "src", "server.ts"), "\nexport const edited = true;\n");
+	await server.apply(context);
+	const applied = await complete(await server.client(owner, context), 42);
+	assert.equal(applied.claudeOAuthEnabled.value, false);
+	server = await server.restart(context);
+	const restarted = await complete(await server.client(owner, context), 42);
+	assert.equal(restarted.claudeOAuthEnabled.value, false);
+	passMinute();
+	assert.deepEqual([seen.reads, seen.requests.length], before);
+
+	await restarted.setClaudeOAuth({ enabled: true }, context);
+	await until(restarted.snapshot, (now) => claudeSource(now) === "claude-oauth", within("the answer", context));
+	assert.equal(seen.requests.length, 2);
+	server = await server.restart(context);
+	const last = await complete(await server.client(owner, context), 60);
+	assert.equal(last.claudeOAuthEnabled.value, true);
+	assert.deepEqual(server.errors, []);
+});
+
+it("T068 lets nobody but an owner see or change the setting, nor the server itself", async () => {
+	const seen = await claudeSignedIn();
+	const ann = await person(server, { name: "Ann" }, context);
+	const client = await server.client(ann, context);
+	const held = client.hold(QuotaView, {}, context);
+	await until(held.state, ({ kind }) => kind !== "loading", within("the refusal", context));
+	assert.equal(held.state.value.kind, "failed");
+	await refused(held.setClaudeOAuth({ enabled: false }, context), "forbidden");
+	await refused(client.get(QuotaView, {}, context), "forbidden");
+	await refused(
+		server.host.root(async (ctx) => (await ctx.get(QuotaView, {})).setClaudeOAuth({ enabled: false }, ctx), context),
+		"forbidden",
+	);
+	assert.deepEqual([seen.reads, seen.requests.length], [0, 0]);
+	const owned = (await server.client(owner, context)).hold(QuotaView, {}, context);
+	await until(owned.state, ({ kind }) => kind === "live", within("the owner's", context));
+	assert.equal(owned.claudeOAuthEnabled.value, true, "unchanged");
+});

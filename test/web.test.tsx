@@ -2,7 +2,7 @@
 // at both widths. The title bar is a stand-in that shows each item with its id; the quotas are what each test sets.
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
-import { allow, bool, BACKGROUND_CONTEXT as context, deny, plugin } from "@earendil-works/pi-roam/v1";
+import { allow, bool, BACKGROUND_CONTEXT as context, deny, invalid, plugin } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type PageStandIns,
@@ -70,9 +70,16 @@ const Admitted = plugin("test.quota-bar").local("admitted", { version: 1, params
 let page: PageStandIns;
 const admission = standInValue<boolean>(true);
 const snapshot = standInValue<QuotaSnapshotView>(quotas());
+const claudeOAuth = standInValue<boolean>(true);
+/** What the stand-in server does with a change of the setting, which it notes first. */
+let changeClaudeOAuth: () => Promise<void> = async () => {};
+const changes: boolean[] = [];
 
 async function opened(owner: boolean, more: Partial<PageStandInsOptions> = {}): Promise<void> {
 	admission.set(true);
+	claudeOAuth.set(true);
+	changeClaudeOAuth = async () => {};
+	changes.length = 0;
 	page = await pageStandIns(
 		{
 			as: { person: ids.person("anna"), name: "Anna", owner },
@@ -82,7 +89,16 @@ async function opened(owner: boolean, more: Partial<PageStandInsOptions> = {}): 
 						host.serve(Admitted, (_params, self) => ({ admitted: admission.watch(self) }));
 						host.serve(
 							QuotaView,
-							(_params, _principal, _admitted, self) => ({ snapshot: snapshot.watch(self) }),
+							(_params, _principal, _admitted, self) => ({
+								snapshot: snapshot.watch(self),
+								claudeOAuthEnabled: claudeOAuth.watch(self),
+								setClaudeOAuth: async ({ enabled }) => {
+									changes.push(enabled);
+									await changeClaudeOAuth();
+									claudeOAuth.set(enabled);
+									return null;
+								},
+							}),
 							{
 								admit: (_params, _principal, self) =>
 									self.derive([self.get(Admitted, {}).admitted], ([admitted]) =>
@@ -94,7 +110,8 @@ async function opened(owner: boolean, more: Partial<PageStandInsOptions> = {}): 
 				},
 			],
 			components: [componentOf(TitleBarItem, FakeTitleBarItem)],
-			builtIns: ["things"],
+			// With the translations: a sheet's own words are Pi Roam's.
+			builtIns: ["things", "translations"],
 			facets: [{ name: "minty.quota-bar", facet: quotaBarWeb }],
 			...more,
 		},
@@ -564,3 +581,73 @@ for (const { language, title, names, bars, reasons } of MODEL_TEXTS) {
 		}
 	});
 }
+
+const SETTING_TEXTS = [
+	{
+		language: "en",
+		label: "Claude OAuth auto-refresh",
+		hint: "Reads ~/.claude/.credentials.json (read-only) to fetch Claude usage",
+		failed: "Couldn't save setting",
+		note: "Observed on this computer. Not matched to the account selected in Pi Roam.",
+	},
+	{
+		language: "ja",
+		label: "Claude OAuth 自動取得",
+		hint: "~/.claude/.credentials.json を読取専用で参照し残量を取得",
+		failed: "設定を保存できませんでした",
+		note: "ローカルの CLI・OAuth・スナップショットで観測。Roam 選択中アカウントとは未照合",
+	},
+] as const;
+
+for (const { language, label, hint, failed, note } of SETTING_TEXTS) {
+	for (const [form, viewport] of [
+		["popover", DESKTOP],
+		["sheet", PHONE],
+	] as const) {
+		it(`T069 has the switch of Claude's usage under the four quotas (${form}, ${language})`, async () => {
+			snapshot.set(quotas());
+			await opened(true, { language, viewport });
+			await page.user.click(await button());
+			const dialog = await page.screen.findByRole("dialog", {}, SOON);
+			const shown = within(dialog);
+			const toggle = shown.getByRole("switch", { name: label });
+			const isChecked = (checked: string) =>
+				waitFor(() => assert.equal(toggle.getAttribute("aria-checked"), checked), SOON);
+			const isBusy = () => toggle.getAttribute("aria-disabled") === "true" || toggle.hasAttribute("disabled");
+			await isChecked("true");
+			shown.getByText(hint);
+			assert.equal(shown.getAllByRole("listitem").length, 4);
+			assert.ok(dialog.textContent?.endsWith(note), "the note stays last");
+
+			const saving = Promise.withResolvers<void>();
+			changeClaudeOAuth = () => saving.promise;
+			await page.user.click(toggle);
+			await waitFor(() => assert.deepEqual([changes, isBusy()], [[false], true]), SOON);
+			await page.user.click(toggle);
+			assert.deepEqual(changes, [false], "one change at a time");
+			saving.resolve();
+			await isChecked("false");
+			await waitFor(() => assert.equal(isBusy(), false), SOON);
+
+			changeClaudeOAuth = () => Promise.reject(invalid("args", "PLANTED-ERROR-BODY"));
+			await page.user.click(shown.getByText(label));
+			assert.equal((await shown.findByRole("alert", {}, SOON)).textContent, failed);
+			assert.deepEqual([changes, toggle.getAttribute("aria-checked")], [[false, true], "false"]);
+			assert.doesNotMatch(document.body.textContent ?? "", /PLANTED/);
+
+			changeClaudeOAuth = async () => {};
+			toggle.focus();
+			await page.user.keyboard(" ");
+			await isChecked("true");
+			assert.equal(shown.queryByRole("alert"), null);
+		});
+	}
+}
+
+it("T069 has no switch in a ring's tooltip", async () => {
+	snapshot.set(quotas());
+	await opened(true);
+	await button();
+	await page.user.hover(ringOf("claude-code"));
+	assert.equal(within(await tooltipOf("claude-code")).queryByRole("switch"), null);
+});

@@ -1,13 +1,14 @@
 // The quota bar on the page: one item in the title bar, the owner's only, with what is left of each of the four quotas.
 // Its button opens the details: a popover under it on a desktop, a sheet on a phone.
 
-import { Button, Heading, IconButton, Meter, Tooltip } from "@earendil-works/elanor-react";
+import { Button, Heading, IconButton, Meter, Switch, Tooltip } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CloseIcon,
 	Popover,
 	pageHold,
 	SheetFrame,
+	useAction,
 	useHeld,
 	useMe,
 	useMessages,
@@ -16,7 +17,7 @@ import {
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useId, useReducer, useState } from "react";
 import { levelOf } from "./domain/quota.ts";
 import { messages } from "./i18n/messages.ts";
 import { type QuotaLevel, type QuotaTrackId, type QuotaTrackView, QuotaView, type QuotaWindowView } from "./own.ts";
@@ -27,7 +28,7 @@ export default defineFacet((_host, self) => {
 	pageHold(self, QuotaBarHold);
 });
 
-const READ = ["snapshot"] as const;
+const READ = ["snapshot", "claudeOAuthEnabled"] as const;
 
 /** The catalog's texts in the reader's language. */
 function useTexts() {
@@ -38,29 +39,47 @@ type QuotaTexts = ReturnType<typeof useTexts>;
 
 type TracksProps = { readonly tracks: readonly QuotaTrackView[] };
 
+/** Whether Claude's usage is asked, how its last change went, and the change itself. */
+type ClaudeOAuthSetting = {
+	readonly enabled: boolean;
+	readonly pending: boolean;
+	readonly failed: boolean;
+	readonly onToggle: (enabled: boolean) => void;
+};
+
+type QuotasProps = TracksProps & { readonly setting: ClaudeOAuthSetting };
+
 /** The item while the server gives an owner the quotas; anyone else holds nothing and sees nothing. */
 function QuotaBarHold() {
 	const me = useMe();
 	const owner = me?.kind === "person" && me.owner;
 	const quotas = useHeld(QuotaView, owner ? {} : undefined, READ);
+	const change = useAction(quotas.kind === "ready" ? quotas.held : undefined);
 	if (quotas.kind !== "ready") return null;
+	const { data, plain } = quotas.held;
+	const setting = {
+		enabled: data.claudeOAuthEnabled,
+		pending: change.pending,
+		failed: change.error !== undefined,
+		onToggle: (enabled: boolean) => void change.run((context) => plain.setClaudeOAuth({ enabled }, context)),
+	};
 	return (
 		<TitleBarItem id="minty.quota-bar.summary">
-			<Quotas tracks={quotas.held.data.snapshot.tracks} />
+			<Quotas setting={setting} tracks={data.snapshot.tracks} />
 		</TitleBarItem>
 	);
 }
 
 /** The form for the window's width: crossing it closes the details. */
-function Quotas({ tracks }: TracksProps) {
-	return useNarrowViewport() ? <PhoneQuotas tracks={tracks} /> : <DesktopQuotas tracks={tracks} />;
+function Quotas(props: QuotasProps) {
+	return useNarrowViewport() ? <PhoneQuotas {...props} /> : <DesktopQuotas {...props} />;
 }
 
 /**
  * The phone's button, and its details in a sheet, which Back closes. The button names no popup of its own, so ⋯ closes
  * before the sheet opens when the item is folded into it.
  */
-function PhoneQuotas({ tracks }: TracksProps) {
+function PhoneQuotas({ tracks, setting }: QuotasProps) {
 	const text = useTexts();
 	const sheet = useSheet();
 	return (
@@ -83,7 +102,7 @@ function PhoneQuotas({ tracks }: TracksProps) {
 			</Button>
 			{sheet.isOpen("details") ? (
 				<SheetFrame onClose={sheet.close} title={text("title")}>
-					<Details tracks={tracks} />
+					<Details setting={setting} tracks={tracks} />
 				</SheetFrame>
 			) : null}
 		</>
@@ -94,7 +113,7 @@ function PhoneQuotas({ tracks }: TracksProps) {
  * The desktop's ring buttons: a tooltip says more of the one pointed at, and a press opens every quota's details in a
  * popover under it. The popover is Pi Roam's, which takes the page's keys while it is open; a tooltip takes none.
  */
-function DesktopQuotas({ tracks }: TracksProps) {
+function DesktopQuotas({ tracks, setting }: QuotasProps) {
 	const text = useTexts();
 	const popup = usePopup();
 	const [selected, setSelected] = useState<QuotaTrackId>();
@@ -129,7 +148,7 @@ function DesktopQuotas({ tracks }: TracksProps) {
 								<CloseIcon />
 							</Popover.Close>
 						</div>
-						<Details selected={selected} tracks={tracks} />
+						<Details selected={selected} setting={setting} tracks={tracks} />
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -261,8 +280,8 @@ function GlyphPaths({ id }: { readonly id: QuotaTrackId }) {
 	);
 }
 
-/** Every quota's row, with the one whose ring was pressed marked, then where the numbers come from. */
-function Details({ tracks, selected }: TracksProps & { readonly selected?: QuotaTrackId | undefined }) {
+/** Every quota's row, with the one whose ring was pressed marked, then the setting and where the numbers come from. */
+function Details({ tracks, setting, selected }: QuotasProps & { readonly selected?: QuotaTrackId | undefined }) {
 	const text = useTexts();
 	const nowMs = useNowMs();
 	return (
@@ -280,7 +299,44 @@ function Details({ tracks, selected }: TracksProps & { readonly selected?: Quota
 					</li>
 				))}
 			</ul>
+			<ClaudeOAuthSwitch {...setting} />
 			<p className={styles.quiet}>{text("note")}</p>
+		</div>
+	);
+}
+
+/** The switch of Claude's usage, with what it reads; a change that failed says so in fixed words only. */
+function ClaudeOAuthSwitch({ enabled, pending, failed, onToggle }: ClaudeOAuthSetting) {
+	const text = useTexts();
+	const switchId = useId();
+	const hintId = useId();
+	return (
+		<div className={styles.setting}>
+			<div className={styles.settingRow}>
+				<div className={styles.settingText}>
+					<label className={styles.settingLabel} htmlFor={switchId}>
+						{text("claudeOAuthLabel")}
+					</label>
+					<span className={styles.quiet} id={hintId}>
+						{text("claudeOAuthHint")}
+					</span>
+				</div>
+				<Switch.Root
+					aria-describedby={hintId}
+					checked={enabled}
+					data-quota-claude-oauth=""
+					disabled={pending}
+					id={switchId}
+					onCheckedChange={onToggle}
+				>
+					<Switch.Thumb />
+				</Switch.Root>
+			</div>
+			{failed ? (
+				<p className={styles.settingError} role="alert">
+					{text("claudeOAuthSaveFailed")}
+				</p>
+			) : null}
 		</div>
 	);
 }
