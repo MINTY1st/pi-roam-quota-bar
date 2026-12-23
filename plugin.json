@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "minty.quota-bar",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"title": "Quota Bar",
 	"description": "Shows the Claude, Google and GPT subscription quotas left, to the owner only.",
 	"requires": ["pi.chrome"]

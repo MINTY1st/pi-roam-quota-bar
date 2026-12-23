@@ -70,7 +70,7 @@ function failed(reason: ProbeFailure): ProbeOutcome {
 const INITIALIZE = {
 	id: 1,
 	method: "initialize",
-	params: { clientInfo: { name: "minty-quota-bar", version: "0.1.0" } },
+	params: { clientInfo: { name: "minty-quota-bar", version: "0.1.1" } },
 };
 
 function send(codex: Codex, message: object): void {

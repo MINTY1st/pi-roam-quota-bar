@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.1] - 2026-12-23
+
+### Changed
+
+- Organized plugin sources under `src/` by responsibility (Layout B) with no behavior changes.
+
 ## [0.1.0] - 2026-12-23
 
 The first release.
