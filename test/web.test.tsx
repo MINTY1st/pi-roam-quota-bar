@@ -14,8 +14,8 @@ import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
-import { type QuotaSnapshotView, type QuotaTrackId, type QuotaTrackView, QuotaView } from "../own.ts";
-import quotaBarWeb from "../web.tsx";
+import { type QuotaSnapshotView, type QuotaTrackId, type QuotaTrackView, QuotaView } from "../src/own.ts";
+import quotaBarWeb from "../src/web.tsx";
 
 const MINUTE = 60_000;
 const TRACK_IDS = ["claude-code", "google-agy", "google-gemini-app", "openai-codex"] as const;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { ProgramFailed, type ProgramOptions, type ProgramOutput } from "@earendil-works/pi-roam/v1/server/shell-env";
-import { agyProbe } from "../agy.server.ts";
+import { agyProbe } from "../src/server/agy.server.ts";
 
 const USER = { home: "/home/tester", user: "tester" };
 const NOW = Date.parse("2026-12-22T12:00:00Z");

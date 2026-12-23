@@ -1,9 +1,13 @@
 // The published package and the workflows that check and publish it, as their files say.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { it } from "node:test";
+import { fileURLToPath } from "node:url";
 
-const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+const root = new URL("../", import.meta.url);
+const read = (name: string) => readFileSync(new URL(name, root), "utf8");
 const manifest = JSON.parse(read("package.json"));
 const ci = read(".github/workflows/ci.yml");
 const publish = read(".github/workflows/publish.yml");
@@ -28,15 +32,33 @@ it("T053 has one version everywhere, also where Codex is told it and in the chan
 		[lock.version, lock.packages[""].version, JSON.parse(read("plugin.json")).version],
 		[version, version, version],
 	);
-	assert.ok(read("codex-app-server.server.ts").includes(`name: "minty-quota-bar", version: "${version}"`));
+	assert.ok(read("src/server/codex-app-server.server.ts").includes(`name: "minty-quota-bar", version: "${version}"`));
 	assert.ok(read("CHANGELOG.md").includes(`\n## [${version}]`));
 });
 
 it("T054 packs every source file of the plugin, its manifest, the README and the license, and nothing else", () => {
-	const root = new URL("../", import.meta.url);
-	const sources = readdirSync(root).filter((name) => /\.(?:tsx?|css)$/.test(name));
+	const isSource = (name: string) => /\.(?:tsx?|css)$/.test(name);
+	// One facet file beside package.json and Pi Roam no longer looks for the plugin in src/.
+	assert.deepEqual(readdirSync(root).filter(isSource), []);
+	const sources = readdirSync(new URL("src/", root), { recursive: true, withFileTypes: true })
+		.filter((entry) => !entry.isDirectory())
+		.map((entry) => relative(fileURLToPath(root), join(entry.parentPath, entry.name)).replaceAll(sep, "/"));
+	assert.deepEqual(
+		sources.filter((name) => !isSource(name)),
+		[],
+	);
 	assert.deepEqual(manifest.files.toSorted(), [...sources, "plugin.json", "README.md", "LICENSE"].toSorted());
-	assert.equal(manifest.dependencies, undefined);
+	assert.deepEqual([manifest.dependencies, manifest.chord], [undefined, undefined]);
+});
+
+it("T054 has npm pack exactly the listed files and package.json", () => {
+	const output = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+		cwd: root,
+		encoding: "utf8",
+	});
+	const [packed] = JSON.parse(output);
+	const paths = packed.files.map(({ path }: { path: string }) => path);
+	assert.deepEqual(paths.toSorted(), [...manifest.files, "package.json"].toSorted());
 });
 
 it("T055 checks pull requests and main with read access only", () => {

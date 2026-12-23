@@ -10,7 +10,7 @@ import type {
 	QuotaTrackView,
 	QuotaWindowKind,
 	QuotaWindowView,
-} from "./own.ts";
+} from "../own.ts";
 
 /** One quota window as a source gave it, its values not checked yet. */
 export type QuotaWindowInput = {

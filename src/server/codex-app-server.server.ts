@@ -4,8 +4,8 @@
 import { type ChildProcessByStdio, type SpawnOptionsWithStdioTuple, type StdioPipe, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { codexCandidate, fieldOf, isMissing, type ProbeFailure, parseJson } from "../domain/quota.ts";
 import { commandEnvironment, createProbe, type Probe, type ProbeOutcome, type ProbeUser } from "./probe.server.ts";
-import { codexCandidate, fieldOf, isMissing, type ProbeFailure, parseJson } from "./quota.ts";
 
 type Codex = ChildProcessByStdio<Writable, Readable, Readable>;
 

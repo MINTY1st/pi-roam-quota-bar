@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { checkValue } from "@earendil-works/pi-roam/v1";
-import { QuotaSnapshotView, type QuotaTrackId } from "../own.ts";
 import {
 	agyCandidate,
 	codexCandidate,
@@ -12,7 +11,8 @@ import {
 	type QuotaWindowInput,
 	quotaTrack,
 	shownPercent,
-} from "../quota.ts";
+} from "../src/domain/quota.ts";
+import { QuotaSnapshotView, type QuotaTrackId } from "../src/own.ts";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
 const MINUTE = 60_000;

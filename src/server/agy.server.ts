@@ -7,8 +7,8 @@ import {
 	type ProgramOutput,
 	runProgram,
 } from "@earendil-works/pi-roam/v1/server/shell-env";
+import { agyCandidate, agyGroups, parseJson } from "../domain/quota.ts";
 import { commandEnvironment, createProbe, type Probe, type ProbeOutcome, type ProbeUser } from "./probe.server.ts";
-import { agyCandidate, agyGroups, parseJson } from "./quota.ts";
 
 /** What the adapter reaches outside: a test gives its own. */
 export type AgyOutside = {

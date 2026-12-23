@@ -4,7 +4,7 @@
 import { constants, type Stats } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
-import { type FileRead, fieldOf, isMissing, parseJson } from "./quota.ts";
+import { type FileRead, fieldOf, isMissing, parseJson } from "../domain/quota.ts";
 
 /** Both files as read now. */
 export type StateFiles = { readonly claudeState: FileRead; readonly snapshot: FileRead };

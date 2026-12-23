@@ -5,12 +5,12 @@
 import { isAbsolute, join } from "node:path";
 import { defineFacet, oneOf, type RegistryValue } from "@earendil-works/pi-roam/v1";
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { agyProbe } from "./agy.server.ts";
-import { codexProbe } from "./codex-app-server.server.ts";
+import { evaluateQuota } from "./domain/quota.ts";
 import { QuotaSnapshotView, QuotaView } from "./own.ts";
 import { quotaBarPlugin } from "./plugin.ts";
-import { evaluateQuota } from "./quota.ts";
-import { readStateFiles, type StateFiles } from "./source.server.ts";
+import { agyProbe } from "./server/agy.server.ts";
+import { codexProbe } from "./server/codex-app-server.server.ts";
+import { readStateFiles, type StateFiles } from "./server/source.server.ts";
 
 /**
  * The one reading the pages share. Its only param has one value, and is there for the object's lifetime: Chord keeps a
